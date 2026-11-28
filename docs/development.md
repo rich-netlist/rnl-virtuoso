@@ -105,10 +105,18 @@ and export directories are never overwritten.
 
 The same run writes, beside the archive, `rnl-virtuoso-skill.zip`: the files of
 `skills/rnl-virtuoso` under one folder `rnl-virtuoso/`, with `LICENSE` and
-`LICENSES/MIT.txt`. Its entries carry no owner and one time, `SOURCE_DATE_EPOCH`
-if set (for example the commit time of the release tag) and 1980-01-01 otherwise,
-so the same sources give the same bytes. The archive and the zip each get a
-`.sha256` file in the format of `sha256sum`. Upload all four to the release.
+`LICENSES/MIT.txt`. The archive and the zip each get a `.sha256` file in the
+format of `sha256sum`. Upload all four to the release.
+
+Both archives are reproducible: packaging one commit twice gives the same bytes.
+Their entries carry no owner and one time, and the archive's gzip header carries
+that time and no file name. The time is `SOURCE_DATE_EPOCH` if set, otherwise the
+commit time of `HEAD` when the sources are their own git checkout, otherwise
+1980-01-01. A tree exported with `git archive` has no history, so set
+`SOURCE_DATE_EPOCH` to its commit time, for example
+`SOURCE_DATE_EPOCH=$(git log -1 --format=%ct v0.11.0)`. The backend that the
+script builds depends only on the sources and the Go release (`-trimpath`, no VCS
+stamp).
 
 The release binary was tested with Go 1.27.3. Its [Linux kernel baseline is 3.2](https://go.dev/wiki/MinimumRequirements);
 older kernels and other architectures are not validated. Cadence's own OS and
