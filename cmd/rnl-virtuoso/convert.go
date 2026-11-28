@@ -6,25 +6,47 @@ import (
 	"strings"
 )
 
+// An order row of the SKILL front end: a cell's CDF terminal order, the view
+// the native netlister uses for it, and, for a cell whose schematic is
+// exported, the default values of its CDF parameters.
 type orderEntry struct {
-	Library string   `json:"library"`
-	Cell    string   `json:"cell"`
-	Ports   []string `json:"ports"`
+	Library    string         `json:"library"`
+	Cell       string         `json:"cell"`
+	Ports      []string       `json:"ports"`
+	View       string         `json:"view,omitempty"`
+	Parameters []cdfParameter `json:"parameters,omitempty"`
 }
 
-func loadOrders(text string) map[cellKey][]string {
-	out := map[cellKey][]string{}
+type cdfParameter struct {
+	Name    string `json:"name"`
+	Default string `json:"default"`
+}
+
+// loadOrders reads orders.sx: rows (library cell termOrder [view [parameters]]),
+// each parameter a pair (name defValue) with the value as text.
+func loadOrders(text string) []orderEntry {
+	out := []orderEntry{}
 	if strings.TrimSpace(text) == "" {
 		return out
 	}
 	for _, r := range parse(text, true).list {
-		ports := []string{}
+		row := orderEntry{Library: r.at(0).atom, Cell: r.at(1).atom, Ports: []string{}}
 		for _, p := range r.at(2).list {
 			if strings.TrimSpace(p.atom) != "" {
-				ports = append(ports, p.atom)
+				row.Ports = append(row.Ports, p.atom)
 			}
 		}
-		out[cellKey{r.at(0).atom, r.at(1).atom}] = ports
+		if len(r.list) > 3 {
+			row.View = r.at(3).atom
+		}
+		if len(r.list) > 4 {
+			for _, p := range r.at(4).list {
+				if p.group && len(p.list) == 2 {
+					row.Parameters = append(row.Parameters, cdfParameter{p.at(0).atom, p.at(1).atom})
+				}
+			}
+		}
+		out = append(out, row)
 	}
 	return out
 }
@@ -44,6 +66,7 @@ type convertInput struct {
 	BehaviorModels     map[string][]string `json:"behavior_models"`
 	StylePackage       *string             `json:"style_package"`
 	LibraryScope       string              `json:"library_scope"`
+	SkipLibraries      []string            `json:"skip_libraries"`
 	Capture            *libraryCapture     `json:"-"`
 	Annotations        string              `json:"annotations"`
 	SymbolDrawings     []symbolDrawing     `json:"symbol_drawings"`
@@ -198,7 +221,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	libraries := loadSymbolLibraries(in.SymbolLibraries, resourceDir)
 	unmapped, warnings := stringSet{}, []string{}
 	librarySymbolsByLevel := map[string]map[string]string{}
-	orders := map[cellKey][]string{}
+	orders, rows := map[cellKey][]string{}, map[cellKey]orderEntry{}
 	for _, row := range in.Orders {
 		ports := []string{}
 		for _, p := range row.Ports {
@@ -207,6 +230,11 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 			}
 		}
 		orders[cellKey{row.Library, row.Cell}] = ports
+		rows[cellKey{row.Library, row.Cell}] = row
+	}
+	skipped := stringSet{}
+	for _, l := range in.SkipLibraries {
+		skipped[l] = true
 	}
 	carrier, extension := "*", "sp"
 	if dialect == "spectre" {
@@ -274,6 +302,9 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	}
 	root, rootCell := blocks[topkey], source[topkey]
 	rootSub := len(rootCell.Ports) > 0
+	if skipped[rootCell.Library] {
+		fail("Library %s is exported and also in the list of skipped libraries", rootCell.Library)
+	}
 	var exported *cell
 	if rootCell.Symbol.group {
 		exported = rootCell
@@ -323,7 +354,9 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	selected := stringSet{}
 	if hierarchy {
 		for _, k := range keys {
-			if k == topkey || in.LibraryScope == "" || source[k].Library == in.LibraryScope {
+			// A skipped library's cells are never exported: their instances
+			// call them, and are drawn with their symbols.
+			if k == topkey || (in.LibraryScope == "" || source[k].Library == in.LibraryScope) && !skipped[source[k].Library] {
 				selected[k] = true
 			}
 		}
@@ -332,6 +365,35 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	}
 	records := map[string]string{}
 	notes := []string{}
+	// The netlisted instances of each exported circuit, with the cell each one
+	// draws and how this export treats that cell.
+	instancesByKey := map[string][]instanceMaster{}
+	kindOf := func(master cellKey, child *block) string {
+		switch {
+		case skipped[master.Library]:
+			return "skipped"
+		case child == nil:
+			return "primitive"
+		case selected[normalize(child.Name, dialect)]:
+			return "exported"
+		case in.LibraryScope != "" && master.Library != in.LibraryScope:
+			return "external"
+		}
+		return "omitted"
+	}
+	callSpelling := func(b *block, words []string, group *nativeExpansion) string {
+		key := words[0]
+		if group != nil && len(group.Members) > 0 {
+			key = group.Members[0]
+		}
+		if dialect == "cdl" {
+			key = strings.ToLower(key)
+		}
+		if s, ok := b.CallSpellings[key]; ok {
+			return s
+		}
+		return nativeModel(words, dialect)
+	}
 	stats := map[string]int{"subcircuits": len(selected), "instances": 0, "bundles": 0, "wires": 0, "custom_symbols": 0, "standard_symbols": 0}
 	for _, key := range keys {
 		if !selected[key] {
@@ -479,6 +541,8 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 					}
 					bind(original, values[i+1])
 				}
+				instancesByKey[key] = append(instancesByKey[key], instanceMaster{Name: m.Name, Library: ins.Master.Library, Cell: ins.Master.Cell,
+					View: rows[ins.Master].View, NetlistName: callSpelling(b, values, group), Kind: kindOf(ins.Master, child)})
 			}
 			host := ref("#", words[0])
 			if group != nil {
@@ -916,8 +980,24 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 		for _, p := range root.Ports {
 			ps = append(ps, escape(p))
 		}
+		// A parameter takes the default value of its cell's CDF, as the native
+		// netlister writes it for the cell's subcircuit when another cell uses it.
+		defaults := map[string]string{}
+		for _, p := range rows[cellKey{rootCell.Library, rootCell.Name}].Parameters {
+			defaults[p.Name] = p.Default
+		}
 		parameters := []string{}
 		for _, p := range unique(rootCell.Parameters) {
+			value, ok := defaults[p]
+			switch {
+			case ok && defaultValue.MatchString(value):
+				parameters = append(parameters, escape(p)+"="+value)
+				continue
+			case !ok || value == "":
+				warnings = append(warnings, "Parameter "+p+" of "+rootCell.Library+"/"+rootCell.Name+" has no CDF default value; it is declared without one")
+			default:
+				warnings = append(warnings, "The CDF default value "+quote(value)+" of parameter "+p+" of "+rootCell.Library+"/"+rootCell.Name+" is not one Spectre expression; the parameter is declared without a value")
+			}
 			parameters = append(parameters, escape(p))
 		}
 		declaration := ""
@@ -943,7 +1023,8 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	}
 	if parts != nil {
 		parts.ExportSelectionBox = &boxPolicy.native
-		captureConversion(parts, keys, selected, blocks, source, cells, rendered, exported, topkey, rootSub, scale, &notes, in.NameMaps)
+		captureConversion(parts, keys, selected, blocks, source, cells, rendered, exported, topkey, rootSub, scale, &notes, in.NameMaps, instancesByKey)
+		parts.Unmapped = sortedSet(unmapped)
 	}
 	sortedKeys := append([]string{}, keys...)
 	sort.SliceStable(sortedKeys, func(i, j int) bool { return blocks[sortedKeys[i]].Start < blocks[sortedKeys[j]].Start })
@@ -968,7 +1049,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	native := strings.Join(out, "")
 	firstLine, rest, _ := strings.Cut(native, "\n")
 	files[entry] = firstLine + "\n" + header(carrier, libraries) + rest
-	var cellIndex any
+	var cellIndex any = definitionIndex(keys, selected, blocks, source, topkey, rootSub, instancesByKey)
 	if parts != nil {
 		first, rest, _ := strings.Cut(strings.Join(template, ""), "\n")
 		parts.Entry, parts.Template = entry, first+"\n"+header(carrier, libraries)+rest
@@ -989,7 +1070,98 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	if rootSub {
 		kind = "subcircuit"
 	}
-	return files, map[string]any{"symbol_libraries": libraryReport(libraries), "unmapped_cells": sortedSet(unmapped), "warnings": unique(warnings), "export_selection_box": boxPolicy.native, "entry": entry, "top": root.Name, "root_kind": kind, "statistics": stats, "notes": notes, "definitions": cellIndex}
+	report := map[string]any{"symbol_libraries": libraryReport(libraries), "unmapped_cells": sortedSet(unmapped), "warnings": unique(warnings), "export_selection_box": boxPolicy.native, "entry": entry, "top": root.Name, "top_netlist_name": root.Spelling, "root_kind": kind, "statistics": stats, "notes": notes, "definitions": cellIndex,
+		"masters": mastersOf(unmapped, allInstances(keys, selected, instancesByKey)), "skipped_libraries": sortedSet(skipped)}
+	if !rootSub {
+		report["top_instances"] = nonNilInstances(instancesByKey[topkey])
+	}
+	return files, report
+}
+
+// The netlisted instance of an exported circuit, and the cell it draws.
+type instanceMaster struct {
+	Name        string `json:"name"`
+	Library     string `json:"library"`
+	Cell        string `json:"cell"`
+	View        string `json:"view"`
+	NetlistName string `json:"netlist_name"`
+	Kind        string `json:"kind"`
+}
+
+// A default value is written as name=value only when it is one Spectre token.
+var defaultValue = rx(`^[^\s"'=;\\]+$`)
+
+func nonNilInstances(list []instanceMaster) []instanceMaster {
+	if list == nil {
+		return []instanceMaster{}
+	}
+	return list
+}
+
+// definitionIndex lists the exported subcircuits of a cell export that writes
+// one file, with their native spellings and instances.
+func definitionIndex(keys []string, selected stringSet, blocks map[string]*block, source map[string]*cell, topkey string, rootSub bool, instances map[string][]instanceMaster) []map[string]any {
+	index := []map[string]any{}
+	for _, key := range keys {
+		if !selected[key] || key == topkey && !rootSub {
+			continue
+		}
+		b, c := blocks[key], source[key]
+		index = append(index, map[string]any{"library": c.Library, "cell": c.Name, "subcircuit": b.Name, "netlist_name": b.Spelling, "instances": nonNilInstances(instances[key])})
+	}
+	return index
+}
+
+func allInstances(keys []string, selected stringSet, instances map[string][]instanceMaster) []instanceMaster {
+	out := []instanceMaster{}
+	for _, key := range keys {
+		if selected[key] {
+			out = append(out, instances[key]...)
+		}
+	}
+	return out
+}
+
+// masterRank orders the kinds of a master, so that a cell treated in two ways
+// by the jobs of a library export takes the one that writes the most.
+var masterRank = map[string]int{"exported": 5, "external": 4, "omitted": 3, "skipped": 2, "primitive": 1}
+
+// mastersOf groups instances by the library, cell and view they draw.
+func mastersOf(unmapped stringSet, instances []instanceMaster) []map[string]any {
+	type entry struct {
+		key      [3]string
+		kind     string
+		spelling stringSet
+		count    int
+	}
+	groups := map[[3]string]*entry{}
+	for _, i := range instances {
+		key := [3]string{i.Library, i.Cell, i.View}
+		e := groups[key]
+		if e == nil {
+			e = &entry{key: key, kind: i.Kind, spelling: stringSet{}}
+			groups[key] = e
+		}
+		if masterRank[i.Kind] > masterRank[e.kind] {
+			e.kind = i.Kind
+		}
+		e.spelling[i.NetlistName] = true
+		e.count++
+	}
+	ordered := []*entry{}
+	for _, e := range groups {
+		ordered = append(ordered, e)
+	}
+	sort.Slice(ordered, func(i, j int) bool {
+		a, b := ordered[i].key, ordered[j].key
+		return a[0]+"\x00"+a[1]+"\x00"+a[2] < b[0]+"\x00"+b[1]+"\x00"+b[2]
+	})
+	out := []map[string]any{}
+	for _, e := range ordered {
+		out = append(out, map[string]any{"library": e.key[0], "cell": e.key[1], "view": e.key[2], "netlist_names": sortedSet(e.spelling),
+			"kind": e.kind, "instances": e.count, "unmapped": unmapped[e.key[0]+"/"+e.key[1]]})
+	}
+	return out
 }
 
 func netlistFilename(name, extension string) string {

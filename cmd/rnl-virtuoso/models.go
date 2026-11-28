@@ -32,8 +32,9 @@ func modelFileName(source string) string {
 // copies, so the export is checked and simulated without the source machine. A
 // relative reference is resolved against working; with no working directory it
 // is left as it is. A file that cannot be read keeps its original reference and
-// gives a note.
-func bundleModelFiles(files map[string]string, working string) ([]map[string]string, []string) {
+// gives a note, and so does a file in the directory of a skipped library, which
+// is not copied.
+func bundleModelFiles(files map[string]string, working string, skips []skippedLibrary) ([]map[string]string, []string) {
 	names := make([]string, 0, len(files))
 	for name := range files {
 		names = append(names, name)
@@ -64,6 +65,10 @@ func bundleModelFiles(files map[string]string, working string) ([]map[string]str
 	copies, taken := map[string]string{}, stringSet{}
 	report, notes := []map[string]string{}, []string{}
 	for _, source := range ordered {
+		if library := skippingLibrary(source, skips); library != "" {
+			notes = append(notes, "Verilog-A file "+source+" belongs to skipped library "+library+"; it is not copied and its ahdl_include keeps that path")
+			continue
+		}
 		text, e := os.ReadFile(source)
 		if e != nil {
 			notes = append(notes, "Verilog-A file "+source+" cannot be read; its ahdl_include keeps that path")
@@ -97,8 +102,8 @@ func bundleModelFiles(files map[string]string, working string) ([]map[string]str
 // written, once, and records them in its report. Only the steps that publish an
 // export call it: convert also assembles the files of a split cell export, and
 // those are copied by the cell job that writes them.
-func addModelFiles(files map[string]string, report map[string]any, working string) {
-	copies, notes := bundleModelFiles(files, working)
+func addModelFiles(files map[string]string, report map[string]any, working string, skips []skippedLibrary) {
+	copies, notes := bundleModelFiles(files, working, skips)
 	report["behavior_model_files"] = copies
 	if len(notes) > 0 {
 		all, _ := report["notes"].([]string)
@@ -116,4 +121,38 @@ func modelSource(reference, working string) (string, bool) {
 		return "", false
 	}
 	return filepath.Join(working, reference), true
+}
+
+// skippingLibrary names the skipped library whose directory holds a file. The
+// netlister and cds.lib can reach one directory through different links (such
+// as tools and tools.lnx86 of an installation), so resolved paths count too:
+// the file's directory resolved, since the file itself may be a link to a file
+// outside the library.
+func skippingLibrary(file string, skips []skippedLibrary) string {
+	files := pathSpellings(file)
+	for _, s := range skips {
+		if s.Directory == "" {
+			continue
+		}
+		for _, directory := range pathSpellings(s.Directory) {
+			for _, f := range files {
+				if strings.HasPrefix(f, strings.TrimSuffix(directory, "/")+"/") {
+					return s.Name
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func pathSpellings(path string) []string {
+	clean := filepath.Clean(path)
+	out := []string{filepath.ToSlash(clean)}
+	if real, e := filepath.EvalSymlinks(filepath.Dir(clean)); e == nil {
+		out = append(out, filepath.ToSlash(filepath.Join(real, filepath.Base(clean))))
+	}
+	if real, e := filepath.EvalSymlinks(clean); e == nil {
+		out = append(out, filepath.ToSlash(filepath.Clean(real)))
+	}
+	return out
 }

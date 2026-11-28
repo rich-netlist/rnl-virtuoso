@@ -70,12 +70,14 @@ procedure(rnlCIWExportCallback(form)
           form->includeHierarchy->value form->fileMode->value == "Separate files"
           form->drawingScale->value format form->includeExternal->value t form->schematicViews->value form->symbolViews->value form->exportSelectionBox->value form->autoCheckSave->value form->symbolLibraries->value
           if(form->symbolOnlyCells->value == "One symbol package" then "package" else "subcircuit")
-          if(form->symbolOnlyCells->value == "One symbol package" then form->symbolPackageName->value else ""))
+          if(form->symbolOnlyCells->value == "One symbol package" then form->symbolPackageName->value else "")
+          form->skipLibraries->value)
       else
         rnlStartExport(form->sourceLibrary->value form->sourceCell->value nil
           form->outputDirectory->value form->includeHierarchy->value
           form->fileMode->value == "Separate files" form->drawingScale->value format
-          if(form->includeExternal->value then "" else form->sourceLibrary->value) nil t form->schematicViews->value form->symbolViews->value form->exportSelectionBox->value form->autoCheckSave->value form->symbolLibraries->value)) t)
+          if(form->includeExternal->value then "" else form->sourceLibrary->value) nil t form->schematicViews->value form->symbolViews->value form->exportSelectionBox->value form->autoCheckSave->value form->symbolLibraries->value
+          nil form->skipLibraries->value)) t)
     hiSetCallbackStatus(form if(result then t else nil))
     unless(result rnlNotice("Export could not start. See the CIW error message."))
   )
@@ -85,8 +87,8 @@ procedure(rnlShowCIWExport()
   let((libraries cv)
     libraries = sort(ddGetLibList()~>name 'alphalessp)
     unless(libraries error("No libraries are available.\n"))
-    unless(rnlCIWExportForm && rnlCIWExportForm->symbolOnlyCells
-      rnlCIWExportForm = hiCreateAppForm(?name 'rnlCIWExportFormV0101 ?formTitle "Export RNL"
+    unless(rnlCIWExportForm && rnlCIWExportForm->skipLibraries
+      rnlCIWExportForm = hiCreateAppForm(?name 'rnlCIWExportFormV0110 ?formTitle "Export RNL"
         ?callback 'rnlCIWExportCallback ?buttonLayout 'OKCancel ?unmapAfterCB t ?dontBlock t
         ?fields list(
           hiCreateCyclicField(?name 'exportScope ?prompt "Export" ?choices list("Cell" "Library")
@@ -110,6 +112,7 @@ procedure(rnlShowCIWExport()
             ?choices list("Spectre (simulation)" "SPICE / CDL (LVS)") ?value "Spectre (simulation)")
           hiCreateBooleanButton(?name 'includeHierarchy ?buttonText "Include subcircuits" ?value t)
           hiCreateBooleanButton(?name 'includeExternal ?buttonText "Include referenced external cells" ?value nil)
+          hiCreateStringField(?name 'skipLibraries ?prompt "Skip libraries (names; their cells are not exported)" ?value "")
           hiCreateCyclicField(?name 'fileMode ?prompt "Subcircuits"
             ?choices list("Combined file" "Separate files") ?value "Separate files")
           hiCreateFloatField(?name 'drawingScale ?prompt "EDIF units per RNL unit" ?value 10.0))))
@@ -126,7 +129,7 @@ procedure(rnlShowCIWExport()
   )
 )
 
-procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional (format "spectre") (external nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolOnlyCells "subcircuit") (symbolPackageName ""))
+procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional (format "spectre") (external nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolOnlyCells "subcircuit") (symbolPackageName "") (skipLibraries nil))
   let((library tasks skipped work schematicList symbolList selected)
     when(rnlActiveJob || rnlActiveBatch error("An RNL export is already running.\n"))
     ; Check the arguments before the library, so that a bad one is reported
@@ -148,6 +151,7 @@ procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional 
     schematicList = rnlViewList(schematicViews "schematicViews")
     symbolList = rnlViewList(symbolViews "symbolViews")
     symbolLibraries = rnlSymbolLibraryList(symbolLibraries)
+    skipLibraries = rnlSkipLibraryList(skipLibraries lib)
     foreach(cell library->cells
       cond(
         ((selected = rnlFindView(lib cell->name schematicList)) tasks = cons(list(cell->name selected "schematic") tasks))
@@ -161,7 +165,7 @@ procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional 
     work = rnlCreateOutputWork(destination)
     rnlActiveBatch = list(nil 'library lib 'destination destination 'notify notify
       'hierarchy hierarchy 'split t 'scale scale 'format format 'external external
-      'schematicViews schematicViews 'symbolViews symbolViews 'exportSelectionBox exportSelectionBox 'autoCheckSave autoCheckSave 'symbolLibraries symbolLibraries 'symbolOnlyCells symbolOnlyCells 'symbolPackageName symbolPackageName 'symbolParts nil 'tasks tasks 'parts nil 'failures nil 'skipped skipped 'directory work 'phase "cells" 'count 0 'total length(tasks))
+      'schematicViews schematicViews 'symbolViews symbolViews 'exportSelectionBox exportSelectionBox 'autoCheckSave autoCheckSave 'symbolLibraries symbolLibraries 'symbolOnlyCells symbolOnlyCells 'symbolPackageName symbolPackageName 'skipLibraries skipLibraries 'symbolParts nil 'tasks tasks 'parts nil 'failures nil 'skipped skipped 'directory work 'phase "cells" 'count 0 'total length(tasks))
     rnlLastBatch = rnlActiveBatch
     printf("RNL: library %s: %d cells; work: %s\n" lib length(tasks) work)
     rnlBatchNext()
@@ -237,7 +241,8 @@ procedure(rnlBatchNext()
           rnlStartExport(batch->library car(task) cadr(task) destination batch->hierarchy t
             batch->scale batch->format if(batch->external then "" else batch->library) t t batch->schematicViews batch->symbolViews batch->exportSelectionBox batch->autoCheckSave batch->symbolLibraries
             when(batch->symbolOnlyCells == "package"
-              list("package" batch->symbolPackageName strcat(batch->directory "/symbol-package") reverse(batch->symbolParts))))
+              list("package" batch->symbolPackageName strcat(batch->directory "/symbol-package") reverse(batch->symbolParts)))
+            foreach(mapcar skip batch->skipLibraries car(skip)))
         else rnlStartSymbolJob(batch->library car(task) batch->scale batch->format cadr(task) batch->schematicViews batch->symbolViews batch->exportSelectionBox)) t)
       batch->starting = nil
       unless(result
@@ -246,9 +251,9 @@ procedure(rnlBatchNext()
     unless(rnlActiveJob
       batch->phase = "merge"
       port = outfile(strcat(batch->directory "/request.sx"))
-      fprintf(port "%L\n" list("rnl-library-merge-v4" rnlInstallDirectory batch->library
+      fprintf(port "%L\n" list("rnl-library-merge-v5" rnlInstallDirectory batch->library
         batch->destination batch->format batch->split reverse(batch->parts) batch->external batch->hierarchy batch->skipped reverse(batch->failures)
-        batch->symbolOnlyCells batch->symbolPackageName))
+        batch->symbolOnlyCells batch->symbolPackageName batch->skipLibraries))
       close(port)
       command = strcat(rnlShellQuote(strcat(rnlInstallDirectory "/bin/rnl-virtuoso")) " "
         rnlShellQuote(strcat(batch->directory "/request.sx")))

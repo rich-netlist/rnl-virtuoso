@@ -77,6 +77,8 @@ Pass optional controls only when the installed exporter supports them:
   package maps Virtuoso cells to its symbols.
 - 0.10.0+, library only: `?symbolOnlyCells "subcircuit"` (default) or `"package"`
   for cells without schematic, and `?symbolPackageName` for the package name.
+- 0.11.0+ (`skip_libraries` in `rnlExporterInfo()`): `?skipLibraries list("LIB" …)`
+  for libraries whose cells are not exported; only libraries the user names.
 - If `rnlExporterInfo()` reports `blocking_export` true, `?wait t` returns final
   status and `rnlExportWait(id)` waits for an existing job. Use this only if the
   transport supports a call lasting the entire export; asynchronous polling

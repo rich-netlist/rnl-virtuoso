@@ -15,6 +15,10 @@ netlist and drawing without rewriting device statements.
 - Whole-library exports share deduplicated definitions, with optional referenced external cells.
   Cells without schematic become empty subcircuits with their symbols, or one symbol package
   with a mapping file that later exports use as a symbol library, such as for a PDK.
+- Skip whole libraries, such as a foundry's standard or IO cells: their instances keep their
+  calls and symbols, but their cells are not exported (0.11.0+).
+- The report names the cell, view and netlist spelling that each instance draws, and groups
+  them into masters: exported, external, omitted, skipped or primitive (0.11.0+).
 
 ## Install
 
@@ -23,7 +27,7 @@ then extract it on the Virtuoso host:
 
 ```sh
 mkdir -p ~/tools
-tar -xzf rnl-virtuoso-0.10.0-linux-amd64.tar.gz -C ~/tools
+tar -xzf rnl-virtuoso-0.11.0-linux-amd64.tar.gz -C ~/tools
 ```
 
 In the CIW, load the entry point once:
@@ -96,7 +100,7 @@ Run in the project containing `cds.lib`, or pass `--project`. Omit `--cell` to
 export the library. The CLI starts Virtuoso, waits and reports the result; no
 bridge or handwritten SKILL is needed. Environment files can be given with
 `--env-csh` or saved in user config. Use `--auto-check-save=false` for read-only
-export. See [headless usage](docs/headless.md) for setup, options and exit codes.
+export, and `--skip-library LIB` for each library whose cells are not to be exported. See [headless usage](docs/headless.md) for setup, options and exit codes.
 
 ## Scripts and agents
 
@@ -129,7 +133,7 @@ version 0.10.0 writes RNL 0.4 through the same interfaces.
 Building requires Go 1.22+ and Python 3.8+ on the development machine only:
 
 ```sh
-python scripts/package.py dist/rnl-virtuoso-0.10.0-linux-amd64.tar.gz
+python scripts/package.py dist/rnl-virtuoso-0.11.0-linux-amd64.tar.gz
 python scripts/test.py
 ```
 

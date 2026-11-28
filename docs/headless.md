@@ -65,6 +65,7 @@ Run `rnl-virtuoso export --help` for the full list. Boolean flags use
 | `--format` | `spectre`; also `cdl` (LVS output may omit sources) |
 | `--hierarchy` | `true`, cell only |
 | `--external` | `true` for a cell; `false` for a library |
+| `--skip-library` | None; repeat for each library whose cells are not exported (0.11.0+): their instances keep their calls and symbols, their Verilog-A files are not copied. Config key `skip_libraries`; the two lists add up. Naming `--lib` is an error. See [skipped libraries](export.md#skipped-libraries-0110) |
 | `--file-mode` | `separate`; `combined` is cell only |
 | `--view` | Explicit top view, cell only; otherwise use the view lists |
 | `--schematic-views`, `--symbol-views` | `schematic`, `symbol`; quoted space-separated lists in priority order |

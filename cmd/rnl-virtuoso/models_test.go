@@ -29,7 +29,7 @@ func TestVerilogAFilesAreCopiedIntoTheExport(t *testing.T) {
 		"top.scs":       "I0 (a) dac\nahdl_include \"" + dac + "\"\nahdl_include \"" + other + "\"\n",
 		"sub/bench.scs": "ahdl_include \"" + dac + "\"\nahdl_include \"" + missing + "\"\nahdl_include \"comp.va\"\n",
 	}
-	report, notes := bundleModelFiles(files, filepath.Dir(plain))
+	report, notes := bundleModelFiles(files, filepath.Dir(plain), nil)
 	want := []map[string]string{
 		{"source": dac, "file": "veriloga/dac.va"},
 		{"source": other, "file": "veriloga/dac_2.va"},
@@ -49,7 +49,7 @@ func TestVerilogAFilesAreCopiedIntoTheExport(t *testing.T) {
 	}
 	// Without a working directory a relative reference stays as it is.
 	files = map[string]string{"top.scs": "ahdl_include \"comp.va\"\n"}
-	if report, _ = bundleModelFiles(files, ""); len(report) != 0 || files["top.scs"] != "ahdl_include \"comp.va\"\n" {
+	if report, _ = bundleModelFiles(files, "", nil); len(report) != 0 || files["top.scs"] != "ahdl_include \"comp.va\"\n" {
 		t.Fatalf("relative %v %q", report, files["top.scs"])
 	}
 }
@@ -73,7 +73,7 @@ func TestASplitCellExportCopiesItsVerilogAFilesOnce(t *testing.T) {
 			t.Fatalf("convert copied %s", name)
 		}
 	}
-	addModelFiles(files, report, dir)
+	addModelFiles(files, report, dir, nil)
 	if files["veriloga/behavior.va"] != "module behavior; endmodule\n" || !strings.Contains(files["top.scs"], "ahdl_include \"veriloga/behavior.va\"") {
 		t.Fatalf("files %v", files)
 	}
@@ -93,5 +93,5 @@ func TestVerilogACopiesNeedTheirDirectory(t *testing.T) {
 			t.Fatalf("recovered %v", r)
 		}
 	}()
-	bundleModelFiles(map[string]string{"top.scs": "ahdl_include \"" + p + "\"\n", "veriloga/a.scs": ""}, "")
+	bundleModelFiles(map[string]string{"top.scs": "ahdl_include \"" + p + "\"\n", "veriloga/a.scs": ""}, "", nil)
 }
