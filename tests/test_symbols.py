@@ -214,7 +214,7 @@ class SymbolTests(unittest.TestCase):
                 with zipfile.ZipFile(skill_zip) as bundle:
                     self.assertEqual(sorted(bundle.namelist()), expected)
                     self.assertEqual(bundle.read('rnl-virtuoso/SKILL.md'), (skill/'SKILL.md').read_bytes())
-                    self.assertEqual({i.date_time for i in bundle.infolist()}, {(1980, 1, 1, 0, 0, 0)})
+                    self.assertEqual(len({i.date_time for i in bundle.infolist()}), 1)
                     self.assertEqual({i.external_attr >> 16 for i in bundle.infolist()}, {0o100644})
                 zips.append(skill_zip.read_bytes())
                 # A second run into the same directory overwrites nothing.
@@ -223,6 +223,34 @@ class SymbolTests(unittest.TestCase):
                 self.assertNotEqual(again.returncode, 0)
                 self.assertEqual(skill_zip.read_bytes(), zips[-1])
         self.assertEqual(zips[0], zips[1])
+
+    def test_packaging_one_commit_twice_gives_the_same_bytes(self):
+        backend = Path(os.environ.get('RNL_EXPORT_LINUX_BIN', str(ROOT/'target/rnl-virtuoso-linux-amd64')))
+        epoch = 1700000000
+        env = dict(os.environ, SOURCE_DATE_EPOCH=str(epoch))
+        digests = []
+        with tempfile.TemporaryDirectory() as directory:
+            for run, mtime in (('a', 1000000000), ('b', 1200000000)):
+                # The backend's own file time differs between the runs.
+                copy = Path(directory)/f'backend-{run}'
+                copy.write_bytes(backend.read_bytes())
+                os.utime(copy, (mtime, mtime))
+                archive = Path(directory)/run/'plugin.tar.gz'
+                result = subprocess.run([sys.executable, str(ROOT/'scripts/package.py'), str(archive), '--backend', str(copy)],
+                                        text=True, capture_output=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                raw = archive.read_bytes()
+                # The gzip header has the source time and no file name.
+                self.assertEqual(int.from_bytes(raw[4:8], 'little'), epoch)
+                self.assertEqual(raw[3] & 0x08, 0)
+                with tarfile.open(archive) as tar:
+                    members = tar.getmembers()
+                    self.assertEqual({(m.mtime, m.uid, m.gid, m.uname, m.gname) for m in members}, {(epoch, 0, 0, '', '')})
+                    self.assertEqual(tar.extractfile('rnl-virtuoso/bin/rnl-virtuoso').read(), backend.read_bytes())
+                with zipfile.ZipFile(archive.with_name('rnl-virtuoso-skill.zip')) as bundle:
+                    self.assertEqual({i.date_time for i in bundle.infolist()}, {(2023, 11, 14, 22, 13, 20)})
+                digests.append(hashlib.sha256(raw).hexdigest())
+        self.assertEqual(digests[0], digests[1])
 
 
 if __name__ == '__main__':

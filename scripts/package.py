@@ -1,6 +1,7 @@
 """Build a Linux x86-64 plugin archive with a static Go backend, and beside it the agent skill
 as rnl-virtuoso-skill.zip, each with a .sha256 file."""
 import argparse
+import gzip
 import hashlib
 import os
 from pathlib import Path
@@ -23,12 +24,34 @@ def write_sha256(path):
         stream.write(f'{digest}  {path.name}\n')
 
 
-def write_skill_zip(here, output):
-    """The agent skill under one folder `rnl-virtuoso/`, with the MIT license. Every entry has the
-    same time, SOURCE_DATE_EPOCH if set and 1980-01-01 otherwise, and Unix mode 0644, so the same
-    sources give the same bytes on any machine."""
+# 1980-01-01, the earliest time a zip entry can carry.
+EARLIEST = 315532800
+
+
+def source_time(here):
+    """The one time of every entry of both archives: SOURCE_DATE_EPOCH if set, otherwise the commit
+    time of HEAD when the sources are a git checkout, otherwise 1980-01-01. Packaging one commit
+    twice then gives the same bytes; a tree from `git archive` has no history, so set
+    SOURCE_DATE_EPOCH to its commit time."""
     epoch = os.environ.get('SOURCE_DATE_EPOCH')
-    stamp = time.gmtime(int(epoch))[:6] if epoch else (1980, 1, 1, 0, 0, 0)
+    if epoch:
+        return max(int(epoch), EARLIEST)
+    try:
+        top = subprocess.run(['git', 'rev-parse', '--show-toplevel'], cwd=here, capture_output=True, text=True)
+        # Only the sources' own checkout, not a repository that happens to contain them.
+        if top.returncode != 0 or Path(top.stdout.strip()).resolve() != here:
+            return EARLIEST
+        result = subprocess.run(['git', 'log', '-1', '--format=%ct'], cwd=here, capture_output=True, text=True)
+    except OSError:
+        return EARLIEST
+    value = result.stdout.strip()
+    return max(int(value), EARLIEST) if result.returncode == 0 and value.isdigit() else EARLIEST
+
+
+def write_skill_zip(here, output, epoch):
+    """The agent skill under one folder `rnl-virtuoso/`, with the MIT license. Every entry has the
+    time `epoch` and Unix mode 0644, so the same sources give the same bytes on any machine."""
+    stamp = time.gmtime(epoch)[:6]
     skill = here/'skills'/'rnl-virtuoso'
     files = [(p, p.relative_to(skill).as_posix()) for p in skill.rglob('*') if p.is_file()]
     files.extend((here/name, name) for name in MIT_FILES)
@@ -57,6 +80,7 @@ def main():
     files.extend((p, p.relative_to(here).as_posix()) for p in (here/'resources').iterdir() if p.is_file())
     files.extend((here/'LICENSES'/name, 'LICENSES/'+name) for name in ('CC0-1.0.txt', 'BSD-3-Clause.txt'))
     args.output.parent.mkdir(parents=True, exist_ok=True)
+    epoch = source_time(here)
     with tempfile.TemporaryDirectory(prefix='rnl-go-build-') as temporary:
         backend = args.backend
         if backend is None:
@@ -75,15 +99,23 @@ def main():
         if any(struct.unpack_from('<I', binary, phoff+i*phsize)[0] in (2, 3) for i in range(phnum)):
             raise ValueError('Backend must be statically linked without an ELF interpreter or dynamic dependencies')
         files.append((backend, 'bin/rnl-virtuoso'))
-        with args.output.open('xb') as stream, tarfile.open(fileobj=stream, mode='w:gz') as archive:
+        # Entries carry no owner and one time, and the gzip header that time and no file name, so
+        # the archive's bytes depend only on the sources and the backend.
+        with args.output.open('xb') as stream, \
+                gzip.GzipFile(filename='', mode='wb', fileobj=stream, mtime=epoch) as compressed, \
+                tarfile.open(fileobj=compressed, mode='w', format=tarfile.PAX_FORMAT) as archive:
             for path, name in sorted(files, key=lambda pair: pair[1]):
-                info = archive.gettarinfo(str(path), arcname='rnl-virtuoso/'+name)
+                info = tarfile.TarInfo('rnl-virtuoso/'+name)
+                info.size = path.stat().st_size
+                info.mtime = epoch
                 info.mode = 0o755 if name == 'bin/rnl-virtuoso' else 0o644
+                info.uid = info.gid = 0
+                info.uname = info.gname = ''
                 with path.open('rb') as source:
                     archive.addfile(info, source)
     write_sha256(args.output)
     skill_zip = args.output.with_name(SKILL_ZIP)
-    write_skill_zip(here, skill_zip)
+    write_skill_zip(here, skill_zip, epoch)
     print(args.output.resolve())
     print(skill_zip.resolve())
 
