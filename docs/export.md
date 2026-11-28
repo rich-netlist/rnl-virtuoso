@@ -87,7 +87,12 @@ external cells** controls foreign schematic definitions: when off, their instanc
 calls and symbols remain as external interfaces. When on, schematic definitions
 emitted by the native hierarchy exporter are included. Native stop views, PDK
 primitives and Verilog-A leaves remain leaves; model references other than
-Verilog-A files stay external.
+Verilog-A files stay external. A `.SUBCKT` that the CDL netlister writes from a
+cell's `auCdl` stop view, as some PDKs give each device, is kept as the
+netlister wrote it and is not drawn: its instances are leaves of kind
+`primitive`. It is written whatever the external-cell option says, in its own
+file with separate files and in library exports, and left out for a skipped
+library.
 
 The common output directory contains:
 
