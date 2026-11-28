@@ -72,6 +72,9 @@ type convertInput struct {
 	SymbolDrawings     []symbolDrawing     `json:"symbol_drawings"`
 	ExportSelectionBox *bool               `json:"export_selection_box"`
 	SelectionBoxes     string              `json:"selection_boxes"`
+	// DropGeneratedOnLine leaves the netlister's line with the time it ran out
+	// of the native netlist, and so out of every file made from it.
+	DropGeneratedOnLine bool `json:"drop_generated_on_line"`
 }
 
 type symbolDrawing struct{ Library, Cell, Drawing string }
@@ -212,6 +215,9 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	}
 	if dialect != "cdl" && dialect != "spectre" {
 		fail("Unsupported native netlist format: %s", dialect)
+	}
+	if in.DropGeneratedOnLine {
+		in.Netlist = withoutGeneratedOn(in.Netlist, dialect)
 	}
 	hierarchy := in.Hierarchy == nil || *in.Hierarchy
 	style := resource(resourceDir, "eda-style.rnl")
@@ -1025,6 +1031,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 		parts.ExportSelectionBox = &boxPolicy.native
 		captureConversion(parts, keys, selected, blocks, source, cells, rendered, exported, topkey, rootSub, scale, &notes, in.NameMaps, instancesByKey)
 		parts.Unmapped = sortedSet(unmapped)
+		parts.Warnings = unique(warnings)
 	}
 	sortedKeys := append([]string{}, keys...)
 	sort.SliceStable(sortedKeys, func(i, j int) bool { return blocks[sortedKeys[i]].Start < blocks[sortedKeys[j]].Start })

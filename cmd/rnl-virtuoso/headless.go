@@ -28,6 +28,9 @@ type headlessConfig struct {
 	Virtuoso        string   `json:"virtuoso"`
 	SymbolLibraries []string `json:"symbol_libraries"`
 	SkipLibraries   []string `json:"skip_libraries"`
+	// GeneratedOnLine, when false, drops the netlister's line with the time
+	// it ran, unless the command line says otherwise.
+	GeneratedOnLine *bool `json:"generated_on_line"`
 }
 type headlessOptions struct {
 	Project, Library, Cell, Output, Logs, Install, Virtuoso                      string
@@ -35,8 +38,11 @@ type headlessOptions struct {
 	SymbolOnlyCells, SymbolPackageName                                           string
 	EnvCSH, SymbolLibraries, SkipLibraries                                       cshFiles
 	Hierarchy, External, AutoCheckSave, SelectionBox, CDSInit, Verbose, NoConfig bool
-	Scale                                                                        float64
-	Timeout                                                                      time.Duration
+	// DropGeneratedOnLine is false by default, so that options built without
+	// it keep the netlister's line.
+	DropGeneratedOnLine bool
+	Scale               float64
+	Timeout             time.Duration
 }
 
 func expandHeadlessPath(value, base string) (string, error) {
@@ -78,6 +84,8 @@ func parseHeadlessOptions(args []string, exe string, stderr io.Writer) (headless
 	fs.BoolVar(&o.External, "external", false, "Include foreign cells (default: true for cell, false for library)")
 	fs.BoolVar(&o.AutoCheckSave, "auto-check-save", true, "Check and save stale source schematics; use =false for read-only export")
 	fs.BoolVar(&o.SelectionBox, "selection-box", true, "Use native symbol selection boxes")
+	generatedOnLine := true
+	fs.BoolVar(&generatedOnLine, "generated-on-line", true, "Keep the netlister's line with the time it ran (// Generated on:, CDL * Netlisted on:); use =false so that exports of an unchanged design are identical; overrides the config's generated_on_line")
 	fs.StringVar(&o.SymbolOnlyCells, "symbol-only-cells", "subcircuit", "Cells with a symbol and no schematic: subcircuit (an empty subcircuit with the symbol each) or package (one symbol package with a mapping file) (library only)")
 	fs.StringVar(&o.SymbolPackageName, "symbol-package-name", "", "Name of the symbol package of --symbol-only-cells package (default: the library name in lower case) (library only)")
 	fs.Float64Var(&o.Scale, "scale", 10, "EDIF units per RNL unit")
@@ -98,6 +106,7 @@ func parseHeadlessOptions(args []string, exe string, stderr io.Writer) (headless
 	}
 	seen := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	o.DropGeneratedOnLine = !generatedOnLine
 	if strings.TrimSpace(o.Library) == "" || strings.TrimSpace(o.Output) == "" {
 		return o, errors.New("--lib and --out are required")
 	}
@@ -184,6 +193,9 @@ func parseHeadlessOptions(args []string, exe string, stderr io.Writer) (headless
 			// Unlike the other lists, the skipped libraries of the config and
 			// of the command line add up.
 			o.SkipLibraries = append(append(cshFiles{}, cfg.SkipLibraries...), o.SkipLibraries...)
+			if !seen["generated-on-line"] && cfg.GeneratedOnLine != nil {
+				o.DropGeneratedOnLine = !*cfg.GeneratedOnLine
+			}
 			if !seen["virtuoso"] && cfg.Virtuoso != "" {
 				o.Virtuoso = cfg.Virtuoso
 				if strings.ContainsAny(o.Virtuoso, "/\\") {
@@ -310,6 +322,9 @@ func headlessDriver(o headlessOptions) string {
 			names = append(names, q(l))
 		}
 		call += " ?skipLibraries list(" + strings.Join(names, " ") + ")"
+	}
+	if o.DropGeneratedOnLine {
+		call += " ?generatedOnLine nil"
 	}
 	call += " ?wait t)"
 	return "let((result status port state rnlPreparedOutput)\n" +

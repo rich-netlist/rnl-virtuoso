@@ -16,7 +16,7 @@ type symbolBoxPolicy struct {
 
 func requestBoolean(value node) bool {
 	if value.group || (value.atom != "t" && value.atom != "nil") {
-		fail("Invalid exportSelectionBox boolean")
+		fail("Invalid boolean in the export request")
 	}
 	return value.atom == "t"
 }

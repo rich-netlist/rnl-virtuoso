@@ -79,6 +79,8 @@ Pass optional controls only when the installed exporter supports them:
   for cells without schematic, and `?symbolPackageName` for the package name.
 - 0.11.0+ (`skip_libraries` in `rnlExporterInfo()`): `?skipLibraries list("LIB" …)`
   for libraries whose cells are not exported; only libraries the user names.
+- 0.11.0+ (`generated_on_line` in `rnlExporterInfo()`): `?generatedOnLine nil`
+  leaves the netlister's `// Generated on:` line out of the netlists.
 - If `rnlExporterInfo()` reports `blocking_export` true, `?wait t` returns final
   status and `rnlExportWait(id)` waits for an existing job. Use this only if the
   transport supports a call lasting the entire export; asynchronous polling

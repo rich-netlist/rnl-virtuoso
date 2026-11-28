@@ -260,6 +260,24 @@ whether a library may be exported; which ones to skip is the user's decision.
   have the kind `skipped` in `masters`.
 - Naming the exported library itself is an error.
 
+## The netlister's time line (0.11.0+)
+
+The native netlister writes the time it ran into the header of each netlist:
+`// Generated on: …` in Spectre, `* Netlisted on: …` in CDL. By default the
+export keeps that line, so its netlists are written as before.
+
+With `?generatedOnLine nil` on `rnlExportCell` or `rnlExportLibrary`, or the
+headless `--generated-on-line=false` or config key `generated_on_line: false`
+(the command line wins over the config), every netlist the export writes, in
+cell and library exports alike, leaves out that one line. The other header lines,
+`// Generated for:`, the design library, cell and view and the RNL header, stay
+as they are, and so does a line of the same text after the header. Two such
+exports of an unchanged design then write the same netlists, byte for byte.
+
+The report gives the setting as `generated_on_line` (`true` keeps the line),
+beside `skipped_libraries`. The report itself still names the output and work
+directories of its run.
+
 ## Instances and masters in the report (0.11.0+)
 
 `export-report.json` tells, for every instance of the exported circuits, which
@@ -286,13 +304,22 @@ are not exported:
   off), `omitted` (left out because the export has no subcircuits or only the
   current level), `skipped` (a cell of a skipped library) or `primitive` (no
   subcircuit of its own in the netlist: a device, a model or a Verilog-A module).
+  `primitive` also covers a cell the netlister stops at, such as a foundry
+  standard or IO cell netlisted through its `spectre` view, not only the devices
+  of a PDK; tell them apart by `library` and `view`.
 - `top_netlist_name` is the top's name as the netlist writes it.
 
 A name that Spectre must escape, such as a cell `a-b`, is written `a\-b` in the
 netlist; `netlist_name` gives that spelling beside the cell name in the report.
 A library export's `library-report.json` has the same fields: its `definitions`
-and `entries` list their instances, and `masters` and `unmapped_cells` cover the
-whole library.
+and `entries` list their instances, and `masters`, `unmapped_cells` and
+`skipped_libraries` cover the whole library. Its `warnings` gather those of every
+cell job, each prefixed with the cell whose job gave it, `work/top: Parameter Gm
+of work/top has no CDF default value; …`, after the warnings of the library
+export itself (0.11.0+). Each cell job's own report keeps its warnings as
+before. The fields of a single top, `top`, `top_netlist_name`, `top_instances`,
+`root_kind` and `statistics`, are not repeated: an entry gives its cell, file
+and, for a portless top, its `instances`.
 
 ## Conversion contract
 

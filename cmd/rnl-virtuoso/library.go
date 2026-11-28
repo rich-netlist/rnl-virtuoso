@@ -44,6 +44,8 @@ type libraryCapture struct {
 	// their EDIF symbols for want of a symbol library mapping.
 	TopInstances []instanceMaster `json:",omitempty"`
 	Unmapped     []string         `json:",omitempty"`
+	// Warnings are those of the cell job's own report.
+	Warnings []string `json:",omitempty"`
 }
 
 func publicSymbol(c *cell, scale float64, notes *[]string) librarySymbol {
@@ -343,6 +345,7 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	entries := map[string]string{}
 	notes := []string{}
 	modelReferences := []string{}
+	warnings := []string{}
 	unmapped := stringSet{}
 	var selectionSetting *bool
 	for _, part := range parts {
@@ -391,6 +394,10 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 		}
 		notes = append(notes, part.Notes...)
 		modelReferences = append(modelReferences, part.ModelReferences...)
+		// A cell job's warnings name the cell whose job gave them.
+		for _, warning := range part.Warnings {
+			warnings = append(warnings, part.Library+"/"+part.Cell+": "+warning)
+		}
 		for _, cell := range part.Unmapped {
 			unmapped[cell] = true
 		}
@@ -607,11 +614,22 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	sort.Strings(notes)
 	modelReferences = unique(modelReferences)
 	sort.Strings(modelReferences)
+	warnings = unique(warnings)
+	sort.Strings(warnings)
 	return files, map[string]any{"version": version, "backend": "go", "kind": "library", "export_selection_box": selectionSetting == nil || *selectionSetting, "file_mode": "per-cell", "library": library, "format": dialect, "entries": entryIndex, "definitions": index, "symbol_libraries": libraryReport(libraries), "symbol_only_cells": mode.Kind, "symbol_only_files": symbolOnlyFiles, "symbol_package": symbolPackage, "notes": notes, "behavior_model_references": modelReferences,
-		"masters": mastersOf(unmapped, instances), "unmapped_cells": sortedSet(unmapped)}
+		"masters": mastersOf(unmapped, instances), "unmapped_cells": sortedSet(unmapped), "warnings": warnings}
 }
 
 func runLibraryMerge(request string, fields []node, resourceDir string) map[string]any {
+	// v6 adds whether the netlists keep the netlister's line with the time it
+	// ran, as export job v11 has it. The cell jobs leave it out of the native
+	// netlists they capture, so the merge only reports it.
+	generatedOn := true
+	if len(fields) == 15 && fields[0].atom == "rnl-library-merge-v6" {
+		generatedOn = requestBoolean(fields[14])
+		fields = fields[:14]
+		fields[0] = atom("rnl-library-merge-v5")
+	}
 	// v5 adds the skipped libraries, as export job v10 has them.
 	var skips []skippedLibrary
 	if len(fields) == 14 && fields[0].atom == "rnl-library-merge-v5" {
@@ -643,10 +661,8 @@ func runLibraryMerge(request string, fields []node, resourceDir string) map[stri
 	// The native includes of a library export are absolute; a relative one is
 	// relative to a cell job's directory, which the merge does not know.
 	addModelFiles(files, report, "", skips)
-	report["skipped_libraries"] = skippedNames(skips)
-	if unknown := unknownSkippedLibraries(skips); len(unknown) > 0 {
-		report["warnings"] = unknown
-	}
+	report["skipped_libraries"], report["generated_on_line"] = skippedNames(skips), generatedOn
+	report["warnings"] = append(unknownSkippedLibraries(skips), report["warnings"].([]string)...)
 	report["include_external_cells"], report["include_hierarchy"] = fields[7].atom == "t", fields[8].atom == "t"
 	skipped := []string{}
 	if len(fields) >= 10 {
