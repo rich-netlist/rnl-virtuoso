@@ -21,6 +21,10 @@ type libraryDefinition struct {
 	// netlisted instances and the cells they draw.
 	Spelling  string           `json:",omitempty"`
 	Instances []instanceMaster `json:",omitempty"`
+	// Native is a circuit the netlister wrote from a stop view, such as a PDK
+	// device's auCdl .SUBCKT: kept as written, not drawn and not listed among
+	// the definitions of the report.
+	Native bool `json:",omitempty"`
 }
 type librarySymbol struct{ Library, Cell, Definition string }
 type libraryCapture struct {
@@ -521,7 +525,9 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 				dependencies[source][filename] = true
 			}
 		}
-		index = append(index, map[string]any{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "netlist_name": def.Spelling, "file": destination, "instances": nonNilInstances(def.Instances)})
+		if !def.Native {
+			index = append(index, map[string]any{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "netlist_name": def.Spelling, "file": destination, "instances": nonNilInstances(def.Instances)})
+		}
 		instances = append(instances, def.Instances...)
 	}
 	entryIndex := []map[string]any{}

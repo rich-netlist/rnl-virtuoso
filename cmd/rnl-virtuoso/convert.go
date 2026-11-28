@@ -286,6 +286,24 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 		}
 		topkey = matches[0]
 	}
+	// The circuits written from a stop view, such as a PDK device's auCdl
+	// .SUBCKT, are no schematics: they keep their text and are not drawn, and
+	// the instances that call them are leaves.
+	leaves := nativeLeaves(blocks, keys, topkey, rows, dialect)
+	leafBlocks, leafKeys := map[string]*block{}, []string{}
+	if len(leaves) > 0 {
+		rest := []string{}
+		for _, key := range keys {
+			if _, ok := leaves[key]; ok {
+				leafBlocks[key] = blocks[key]
+				leafKeys = append(leafKeys, key)
+				delete(blocks, key)
+			} else {
+				rest = append(rest, key)
+			}
+		}
+		keys = rest
+	}
 	source := map[string]*cell{}
 	blockForCell := map[cellKey]*block{}
 	for _, key := range keys {
@@ -980,6 +998,14 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 			rendered[key] = strings.Join(lines[b.Start:b.Close], "") + records[key] + strings.Join(lines[b.Close:b.End], "")
 		}
 	}
+	// A stop view's circuit is written as the netlister wrote it, whatever the
+	// external-cell option, as a device's model call would be; a skipped
+	// library's is left out.
+	for _, key := range leafKeys {
+		if b := leafBlocks[key]; !skipped[leaves[key].Library] {
+			rendered[key] = strings.Join(lines[b.Start:b.End], "")
+		}
+	}
 	if dialect == "spectre" && rootSub {
 		escape := spectreName
 		ps := []string{}
@@ -1030,10 +1056,18 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 	if parts != nil {
 		parts.ExportSelectionBox = &boxPolicy.native
 		captureConversion(parts, keys, selected, blocks, source, cells, rendered, exported, topkey, rootSub, scale, &notes, in.NameMaps, instancesByKey)
+		for _, key := range leafKeys {
+			if b := leafBlocks[key]; rendered[key] != "" {
+				parts.Definitions = append(parts.Definitions, libraryDefinition{Library: leaves[key].Library, Cell: leaves[key].Cell, Name: b.Name, Body: rendered[key], Calls: blockCalls(b, dialect), Spelling: b.Spelling, Native: true})
+			}
+		}
 		parts.Unmapped = sortedSet(unmapped)
 		parts.Warnings = unique(warnings)
 	}
-	sortedKeys := append([]string{}, keys...)
+	for key, b := range leafBlocks {
+		blocks[key] = b
+	}
+	sortedKeys := append(append([]string{}, keys...), leafKeys...)
 	sort.SliceStable(sortedKeys, func(i, j int) bool { return blocks[sortedKeys[i]].Start < blocks[sortedKeys[j]].Start })
 	out, template := []string{}, []string{}
 	cursor := 0
@@ -1045,7 +1079,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 		b := blocks[key]
 		out = append(out, strings.Join(lines[cursor:b.Start], ""), rendered[key])
 		body := rendered[key]
-		if selected[key] && (key != topkey || rootSub) {
+		if selected[key] && (key != topkey || rootSub) || leafBlocks[key] != nil && rendered[key] != "" {
 			body = prefix + "include " + quote(capturePath(b.Name, extension)) + "\n"
 		}
 		template = append(template, strings.Join(lines[cursor:b.Start], ""), body)
