@@ -193,7 +193,57 @@ procedure(rnlCheckInterface(schematic symbol)
   )
 )
 
-procedure(rnlCollectOrders(cv seen orders @optional (simulator "spectre") (scope "") (annotations nil) (schematicViews list("schematic")) (symbolViews list("symbol")) (symbolSelections nil) (selectionBoxes nil) (autoCheckSave t))
+; The view the native netlister uses for a master: its first view in the
+; netlister's view list, or the placed view when nlAction stops it there.
+procedure(rnlNetlistView(master simulator schematicViews)
+  let((views view)
+    views = if(simulator == "spectre" then append(schematicViews list("spectre" "veriloga" "veriloga_ans"))
+      else cons(simulator schematicViews))
+    view = rnlFindView(master->libName master->cellName views)
+    cond(
+      ((master->nlAction == "stop") master->viewName)
+      (view view)
+      (t master->viewName))
+  )
+)
+
+; A CDF default value as text: strings as they are, numbers in full.
+procedure(rnlCdfValueText(value)
+  cond(
+    ((stringp value) value)
+    ((fixp value) sprintf(nil "%d" value))
+    ((floatp value) sprintf(nil "%.15g" value))
+    (t ""))
+)
+
+procedure(rnlCdfDefaults(cdf)
+  when(cdf
+    foreach(mapcar parameter cdf->parameters
+      list(parameter->name rnlCdfValueText(parameter->defValue))))
+)
+
+;; Skipped libraries: names, as a list or a space-separated string. Their cells
+;; are not exported; their instances keep their calls and symbols. Returns
+;; list(name directory) for each, the directory "" for a library cds.lib does
+;; not define.
+procedure(rnlSkipLibraryList(value lib)
+  let((names out library)
+    cond(
+      ((null value) nil)
+      ((stringp value) names = parseString(value " \t\n\r"))
+      ((listp value) names = value)
+      (t error("skipLibraries must be a list of library names.\n")))
+    foreach(name names
+      unless(stringp(name) && name != "" error("skipLibraries must be a list of library names: %L\n" name))
+      when(name == lib error("Library %s is being exported and cannot be skipped.\n" lib))
+      unless(assoc(name out)
+        library = ddGetObj(name)
+        out = cons(list(name if(library && library->readPath then library->readPath else "")) out)))
+    reverse(out)
+  )
+)
+
+procedure(rnlCollectOrders(cv seen orders @optional (simulator "spectre") (scope "") (annotations nil) (schematicViews list("schematic")) (symbolViews list("symbol")) (symbolSelections nil) (selectionBoxes nil) (autoCheckSave t) (skipNames nil))
   let((key master cdf sim child result childView symbolView selectedSymbol)
     key = list(cv->libName cv->cellName cv->viewName)
     unless(seen[key]
@@ -206,7 +256,8 @@ procedure(rnlCollectOrders(cv seen orders @optional (simulator "spectre") (scope
         unless(master
           rnlSourceError(sprintf(nil "Missing placed master for %s/%s/%s instance %s: %s/%s/%s. Check the reference library in cds.lib."
             cv->libName cv->cellName cv->viewName inst->name inst->libName inst->cellName inst->viewName)))
-        unless(member(master->nlAction list("ignore" "stop")) ||
+        ; A skipped library is neither exported nor checked and saved.
+        unless(member(master->nlAction list("ignore" "stop")) || member(master->libName skipNames) ||
           (simulator != "spectre" && ddGetObj(master->libName master->cellName simulator))
           childView = rnlFindView(master->libName master->cellName schematicViews)
           when(childView
@@ -214,7 +265,7 @@ procedure(rnlCollectOrders(cv seen orders @optional (simulator "spectre") (scope
             when(child
               unwindProtect(
                 unless(member(child->nlAction list("ignore" "stop"))
-                  rnlCollectOrders(child seen orders simulator scope annotations schematicViews symbolViews symbolSelections selectionBoxes autoCheckSave))
+                  rnlCollectOrders(child seen orders simulator scope annotations schematicViews symbolViews symbolSelections selectionBoxes autoCheckSave skipNames))
                 dbClose(child))))))
       rnlCheckSaved(cv autoCheckSave)
       symbolView = rnlFindView(cv->libName cv->cellName symbolViews)
@@ -227,9 +278,12 @@ procedure(rnlCollectOrders(cv seen orders @optional (simulator "spectre") (scope
       ; The selected cell's interface is needed when wrapping it as a subckt.
       cdf = cdfGetBaseCellCDF(ddGetObj(cv->libName cv->cellName))
       sim = when(cdf get(cdf->simInfo concat(simulator)))
+      ; Rows: library, cell, CDF terminal order, the view the netlister uses
+      ; and, for a schematic being exported, its CDF default values.
       orders[list(cv->libName cv->cellName)] = list(cv->libName cv->cellName
         when(sim foreach(mapcar terminal sim->termOrder
-          if(stringp(terminal) then terminal else get_pname(terminal)))))
+          if(stringp(terminal) then terminal else get_pname(terminal))))
+        cv->viewName rnlCdfDefaults(cdf))
       foreach(inst cv->instances
         master = inst->master
         unless(master
@@ -254,7 +308,8 @@ procedure(rnlCollectOrders(cv seen orders @optional (simulator "spectre") (scope
           sim = when(cdf get(cdf->simInfo concat(simulator)))
           orders[key] = list(master->libName master->cellName
             when(sim foreach(mapcar terminal sim->termOrder
-              if(stringp(terminal) then terminal else get_pname(terminal)))))
+              if(stringp(terminal) then terminal else get_pname(terminal))))
+            rnlNetlistView(master simulator schematicViews) nil)
         )
 
       )
@@ -280,7 +335,7 @@ procedure(rnlSymbolLibraryList(value)
   )
 )
 
-procedure(rnlStartExport(lib cell view destination hierarchy split scale @optional (format "spectre") (scope "") (capture nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolPackage nil))
+procedure(rnlStartExport(lib cell view destination hierarchy split scale @optional (format "spectre") (scope "") (capture nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolPackage nil) (skipLibraries nil))
   let((cv rows work port cds command simulator hasSymbol symbol annotations annotationRows schematicList symbolList symbolView symbolSelections symbolRows selectionBoxes selectionRows)
     rnlPreflightError = nil
     when(rnlActiveJob error("An RNL export is already running.\n"))
@@ -292,6 +347,7 @@ procedure(rnlStartExport(lib cell view destination hierarchy split scale @option
     schematicList = rnlViewList(schematicViews "schematicViews")
     symbolList = rnlViewList(symbolViews "symbolViews")
     symbolLibraries = rnlSymbolLibraryList(symbolLibraries)
+    skipLibraries = rnlSkipLibraryList(skipLibraries lib)
     unless(view view = rnlFindView(lib cell schematicList))
     unless(view error("No schematic view for %s/%s in %L.\n" lib cell schematicList))
     symbolSelections = makeTable('rnlSymbolSelections nil)
@@ -301,7 +357,8 @@ procedure(rnlStartExport(lib cell view destination hierarchy split scale @option
     unless(cv error("Cannot open %s/%s/%s.\n" lib cell view))
     annotations = makeTable('rnlAnnotations nil)
     unwindProtect(
-      rows = rnlCollectOrders(cv makeTable('rnlSeen nil) makeTable('rnlOrders nil) simulator scope annotations schematicList symbolList symbolSelections selectionBoxes autoCheckSave)
+      rows = rnlCollectOrders(cv makeTable('rnlSeen nil) makeTable('rnlOrders nil) simulator scope annotations schematicList symbolList symbolSelections selectionBoxes autoCheckSave
+        foreach(mapcar skip skipLibraries car(skip)))
       dbClose(cv))
     symbolView = rnlFindView(lib cell symbolList)
     hasSymbol = symbolView != nil
@@ -359,11 +416,13 @@ procedure(rnlStartExport(lib cell view destination hierarchy split scale @option
     close(port)
     port = outfile(strcat(work "/request.sx"))
     ; symbolPackage, for a cell of a library export whose symbol-only cells form
-    ; a package: list(mode name directory symbolParts).
-    fprintf(port "%L\n" list("rnl-export-job-v9" rnlInstallDirectory lib cell view cds
+    ; a package: list(mode name directory symbolParts). Last, the skipped
+    ; libraries: list(name directory) each.
+    fprintf(port "%L\n" list("rnl-export-job-v10" rnlInstallDirectory lib cell view cds
       getWorkingDir() destination hierarchy split scale car(getInstallPath()) format hasSymbol scope capture schematicViews symbolViews if(symbolView then symbolView else "") exportSelectionBox symbolLibraries
       if(symbolPackage then car(symbolPackage) else "") if(symbolPackage then cadr(symbolPackage) else "")
-      if(symbolPackage then caddr(symbolPackage) else "") if(symbolPackage then cadddr(symbolPackage) else nil)))
+      if(symbolPackage then caddr(symbolPackage) else "") if(symbolPackage then cadddr(symbolPackage) else nil)
+      skipLibraries))
     close(port)
     command = strcat(rnlShellQuote(strcat(rnlInstallDirectory "/bin/rnl-virtuoso")) " "
       rnlShellQuote(strcat(work "/request.sx")))
@@ -411,7 +470,8 @@ procedure(rnlExportCallback(form)
       form->outputDirectory->value form->includeHierarchy->value
       form->fileMode->value == "Separate files" form->drawingScale->value
       if(form->netlistFormat->value == "Spectre (simulation)" then "spectre" else "cdl")
-      if(!form->includeExternal || form->includeExternal->value then "" else car(form->rnlSource)) nil t form->schematicViews->value form->symbolViews->value form->exportSelectionBox->value form->autoCheckSave->value form->symbolLibraries->value) t)
+      if(!form->includeExternal || form->includeExternal->value then "" else car(form->rnlSource)) nil t form->schematicViews->value form->symbolViews->value form->exportSelectionBox->value form->autoCheckSave->value form->symbolLibraries->value
+      nil form->skipLibraries->value) t)
     hiSetCallbackStatus(form if(result then t else nil))
     unless(result rnlNotice("Export could not start. See the CIW error message."))
   )
@@ -422,8 +482,8 @@ procedure(rnlShowExport()
     cv = geGetEditCellView()
     unless(cv && cv->cellViewType == "schematic"
       error("Open a schematic editor before choosing Export RNL.\n"))
-    unless(rnlExportForm && rnlExportForm->symbolLibraries && !rnlExportForm->exportSymbols
-      rnlExportForm = hiCreateAppForm(?name 'rnlExportFormV0101 ?formTitle "Export RNL"
+    unless(rnlExportForm && rnlExportForm->skipLibraries && !rnlExportForm->exportSymbols
+      rnlExportForm = hiCreateAppForm(?name 'rnlExportFormV0110 ?formTitle "Export RNL"
         ?callback 'rnlExportCallback ?buttonLayout 'OKCancel ?unmapAfterCB t ?dontBlock t
         ?fields list(
           hiCreateStringField(?name 'sourceDesign ?prompt "Source" ?editable nil)
@@ -437,6 +497,7 @@ procedure(rnlShowExport()
             ?choices list("Spectre (simulation)" "SPICE / CDL (LVS)") ?value "Spectre (simulation)")
           hiCreateBooleanButton(?name 'includeHierarchy ?buttonText "Include subcircuits" ?value t)
           hiCreateBooleanButton(?name 'includeExternal ?buttonText "Include referenced external cells" ?value t)
+          hiCreateStringField(?name 'skipLibraries ?prompt "Skip libraries (names; their cells are not exported)" ?value "")
           hiCreateCyclicField(?name 'fileMode ?prompt "Subcircuits"
             ?choices list("Combined file" "Separate files") ?value "Separate files")
           hiCreateFloatField(?name 'drawingScale ?prompt "EDIF units per RNL unit" ?value 10.0)

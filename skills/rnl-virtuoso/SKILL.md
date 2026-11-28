@@ -53,7 +53,8 @@ edits. Do not save source edits merely to make them visible without authorizatio
 At the confirmed installation, inspect `bin/rnl-virtuoso -version` and its docs.
 Version 0.9.5 introduced the headless CLI, `blocking_export` and `output_workspace`.
 Version 0.10.0 writes RNL 0.4 (0.9.x wrote RNL 0.3); check exports with an RNL
-toolkit or viewer that reads 0.4.
+toolkit or viewer that reads 0.4. Version 0.11.0 adds skipped libraries and the
+instances and `masters` of the report.
 For new installations or authorized upgrades, discover the latest stable release
 rather than pinning this minimum version. For headless mode require `bin/rnl-virtuoso export --help` to succeed; a version
 string or API version alone does not prove the subcommand exists. In a live
@@ -81,6 +82,11 @@ source-write authorization, use CLI `--auto-check-save=false` or API
 `?autoCheckSave nil`; report stale-source errors instead of repairing them.
 
 Inspect the report; distinguish complete success from a partial library export.
+Since 0.11.0 its `masters` and each definition's `instances` give the library,
+cell, view and netlist spelling every instance draws, with a kind (`exported`,
+`external`, `omitted`, `skipped`, `primitive`). Skip a library (CLI
+`--skip-library LIB`, API `?skipLibraries`) only when the user names it; its
+cells are then not exported, while their instances and symbols stay.
 When retrieving results, copy the entire output directory with relative paths
 intact, including external-library and presentation-package files. Report the
 source/target, mode/options, status, failed cells/reasons and output/log paths.

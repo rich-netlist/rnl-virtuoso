@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const version = "0.10.0"
+const version = "0.11.0"
 
 func nativeDiagnostic(text string) string {
 	lines := strings.Split(text, "\n")
@@ -168,11 +168,19 @@ func runJob(request, resourceDir string) map[string]any {
 	fields := parse(readText(request), true).list
 	if len(fields) > 0 {
 		switch fields[0].atom {
-		case "rnl-library-merge-v1", "rnl-library-merge-v2", "rnl-library-merge-v3", "rnl-library-merge-v4":
+		case "rnl-library-merge-v1", "rnl-library-merge-v2", "rnl-library-merge-v3", "rnl-library-merge-v4", "rnl-library-merge-v5":
 			return runLibraryMerge(request, fields, resourceDir)
 		case "rnl-symbol-job-v1", "rnl-symbol-job-v2", "rnl-symbol-job-v3", "rnl-symbol-job-v4":
 			return runSymbolJob(request, fields)
 		}
+	}
+	// v10 adds the skipped libraries, each (name directory); a library that
+	// cds.lib does not define has an empty directory.
+	var skips []skippedLibrary
+	if len(fields) == 26 && fields[0].atom == "rnl-export-job-v10" {
+		skips = readSkippedLibraries(fields[25])
+		fields = fields[:25]
+		fields[0] = atom("rnl-export-job-v9")
 	}
 	// v9 has the symbol libraries (package paths, highest priority first; an
 	// empty list means the bundled default) and, for a cell of a library export
@@ -346,10 +354,7 @@ func runJob(request, resourceDir string) map[string]any {
 		models, refs = loadModels(electrical, working)
 		maps = loadNameMaps(filepath.Join(work, "si"))
 	}
-	orders := []orderEntry{}
-	for k, v := range loadOrders(readText(filepath.Join(work, "orders.sx"))) {
-		orders = append(orders, orderEntry{k.Library, k.Cell, v})
-	}
+	orders := loadOrders(readText(filepath.Join(work, "orders.sx")))
 	fmt.Println("Converting " + dialect + " + EDIF to RNL (Go)")
 	annotations := ""
 	if path := filepath.Join(work, "annotations.sx"); isFile(path) {
@@ -359,7 +364,7 @@ func runJob(request, resourceDir string) map[string]any {
 	if capture {
 		parts = &libraryCapture{Library: library, Cell: cellName, Dialect: dialect}
 	}
-	files, report := convert(convertInput{Netlist: electrical, Drawing: drawing, Orders: orders, SymbolLibraries: symbolLibraries, Top: cellName, Hierarchy: &hierarchy, Split: split, Scale: &scale, Dialect: dialect, NameMaps: maps, RootSymbol: rootSymbol, BehaviorModels: models, StylePackage: &style, LibraryScope: scope, Capture: parts, Annotations: annotations, SymbolDrawings: symbolDrawings, ExportSelectionBox: &exportSelectionBox, SelectionBoxes: boxSnapshot}, resourceDir)
+	files, report := convert(convertInput{Netlist: electrical, Drawing: drawing, Orders: orders, SymbolLibraries: symbolLibraries, Top: cellName, Hierarchy: &hierarchy, Split: split, Scale: &scale, Dialect: dialect, NameMaps: maps, RootSymbol: rootSymbol, BehaviorModels: models, StylePackage: &style, LibraryScope: scope, SkipLibraries: skippedNames(skips), Capture: parts, Annotations: annotations, SymbolDrawings: symbolDrawings, ExportSelectionBox: &exportSelectionBox, SelectionBoxes: boxSnapshot}, resourceDir)
 	report["schematic_views"], report["symbol_views"] = schematicViews, symbolViews
 	if parts != nil {
 		parts.Notes = report["notes"].([]string)
@@ -367,7 +372,9 @@ func runJob(request, resourceDir string) map[string]any {
 		writeText(filepath.Join(work, "library-parts.json"), jsonText(parts))
 	}
 	report["version"], report["backend"], report["source"], report["work_directory"], report["output_directory"], report["format"], report["behavior_model_references"] = version, "go", map[string]string{"library": library, "cell": cellName, "view": view}, work, output, dialect, refs
-	addModelFiles(files, report, working)
+	report["skipped_libraries"] = skippedNames(skips)
+	report["warnings"] = append(report["warnings"].([]string), unknownSkippedLibraries(skips)...)
+	addModelFiles(files, report, working, skips)
 	staging, e := os.MkdirTemp(work, "stage-")
 	if e != nil {
 		fail("%s", e)
@@ -394,4 +401,40 @@ func runJob(request, resourceDir string) map[string]any {
 		fmt.Println("Note: " + note)
 	}
 	return report
+}
+
+// A library whose cells an export never writes: their instances keep their
+// calls and symbols, and their Verilog-A files are not copied.
+type skippedLibrary struct{ Name, Directory string }
+
+func readSkippedLibraries(list node) []skippedLibrary {
+	out := []skippedLibrary{}
+	for _, row := range list.list {
+		if !row.group || len(row.list) != 2 || row.at(0).atom == "" {
+			fail("Invalid skipped library record")
+		}
+		out = append(out, skippedLibrary{row.at(0).atom, row.at(1).atom})
+	}
+	return out
+}
+
+// skippedNames are the skipped libraries that cds.lib defines, sorted.
+func skippedNames(skips []skippedLibrary) []string {
+	names := stringSet{}
+	for _, s := range skips {
+		if s.Directory != "" {
+			names[s.Name] = true
+		}
+	}
+	return sortedSet(names)
+}
+
+func unknownSkippedLibraries(skips []skippedLibrary) []string {
+	out := []string{}
+	for _, s := range skips {
+		if s.Directory == "" {
+			out = append(out, "Skipped library "+s.Name+" is not defined by cds.lib")
+		}
+	}
+	return unique(out)
 }

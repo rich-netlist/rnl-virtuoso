@@ -72,6 +72,9 @@ unrelated interactive/bridge startup to work around an unexplained failure.
 - `--format spectre|cdl`, `--file-mode separate|combined` (cell only),
   `--hierarchy=false` (cell only), `--external=true|false`, `--scale 10`.
   CDL is LVS output and can omit simulation sources.
+- `--skip-library LIB` (repeatable, 0.11.0+, adds to the config's
+  `skip_libraries`): that library's cells are not exported; instances keep their
+  calls and symbols. Use only libraries the user names; `--lib` cannot be skipped.
 - `--symbol-library PATH` (repeatable, highest priority first) replaces the
   bundled `eda-symbol` with the given RNL symbol libraries; use only packages the
   user names. Config key `symbol_libraries`;

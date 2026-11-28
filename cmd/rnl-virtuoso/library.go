@@ -17,6 +17,10 @@ type libraryDefinition struct {
 	SourcePorts               []string `json:",omitempty"`
 	// Masters are the cells of the definition's instances.
 	Masters []cellKey `json:",omitempty"`
+	// Spelling is the name as the native netlist writes it; Instances are the
+	// netlisted instances and the cells they draw.
+	Spelling  string           `json:",omitempty"`
+	Instances []instanceMaster `json:",omitempty"`
 }
 type librarySymbol struct{ Library, Cell, Definition string }
 type libraryCapture struct {
@@ -36,6 +40,10 @@ type libraryCapture struct {
 	StopView  string   `json:",omitempty"`
 	TermOrder []string `json:",omitempty"`
 	Model     string   `json:",omitempty"`
+	// The instances of a portless entry, and the cells of the job drawn with
+	// their EDIF symbols for want of a symbol library mapping.
+	TopInstances []instanceMaster `json:",omitempty"`
+	Unmapped     []string         `json:",omitempty"`
 }
 
 func publicSymbol(c *cell, scale float64, notes *[]string) librarySymbol {
@@ -46,7 +54,7 @@ func publicSymbol(c *cell, scale float64, notes *[]string) librarySymbol {
 	return librarySymbol{c.Library, c.Name, symbolDefinition(c, ref("$", c.Library+"/"+c.Name), mapping, scale, notes)}
 }
 
-func captureConversion(out *libraryCapture, keys []string, selected stringSet, blocks map[string]*block, source map[string]*cell, cells map[cellKey]*cell, rendered map[string]string, exported *cell, topkey string, rootSub bool, scale float64, notes *[]string, maps map[string]nameMap) {
+func captureConversion(out *libraryCapture, keys []string, selected stringSet, blocks map[string]*block, source map[string]*cell, cells map[cellKey]*cell, rendered map[string]string, exported *cell, topkey string, rootSub bool, scale float64, notes *[]string, maps map[string]nameMap, instances map[string][]instanceMaster) {
 	symbols := map[cellKey]*cell{}
 	for _, key := range keys {
 		if !selected[key] {
@@ -58,7 +66,8 @@ func captureConversion(out *libraryCapture, keys []string, selected stringSet, b
 			for _, p := range b.Ports {
 				ports = append(ports, c.Ports[portID(c, p, out.Dialect, maps[b.Name]["net"])])
 			}
-			out.Definitions = append(out.Definitions, libraryDefinition{Library: c.Library, Cell: c.Name, Name: b.Name, Body: rendered[key], Root: key == topkey, Calls: blockCalls(b, out.Dialect), SourcePorts: ports, Masters: instanceMasters(c)})
+			out.Definitions = append(out.Definitions, libraryDefinition{Library: c.Library, Cell: c.Name, Name: b.Name, Body: rendered[key], Root: key == topkey, Calls: blockCalls(b, out.Dialect), SourcePorts: ports, Masters: instanceMasters(c),
+				Spelling: b.Spelling, Instances: instances[key]})
 		}
 		symbols[cellKey{c.Library, c.Name}] = c
 		for _, ins := range c.Instances {
@@ -68,6 +77,7 @@ func captureConversion(out *libraryCapture, keys []string, selected stringSet, b
 	if b := blocks[topkey]; b != nil && !rootSub {
 		out.Calls = blockCalls(b, out.Dialect)
 		out.Masters = instanceMasters(source[topkey])
+		out.TopInstances = instances[topkey]
 	}
 	if exported != nil {
 		symbols[cellKey{exported.Library, exported.Name}] = exported
@@ -146,7 +156,7 @@ func electricalSignature(body, dialect string, sortedPorts bool) string {
 
 // Older root captures lack native parameter declarations. Accept reconciliation
 // only with the same cell's authoritative child definition, identical body and
-// port set, and no conflicting root defaults. A bare EDIF-derived root parameter
+// port set, and root parameters that the child declares. A root parameter
 // may also be absent from the native child when no native statement uses it
 // (for example pPar in a property omitted by native netlisting). Retain the child.
 func compatibleRootParameters(a, b libraryDefinition) bool {
@@ -178,9 +188,13 @@ func compatibleRootParameters(a, b libraryDefinition) bool {
 		name, _, _ := strings.Cut(p, "=")
 		childNames[name] = true
 	}
+	// A root parameter carries its CDF default since 0.11.0. The child, which
+	// the native netlister declared from the same CDF, is the one retained: its
+	// own value counts, however either writes it.
 	nativeChild := electricalSignature(child.Body, "spectre", false)
 	for _, p := range rp {
-		if strings.Contains(p, "=") || (!childNames[p] && rx(`(^|[^a-zA-Z0-9_$])`+regexp.QuoteMeta(p)+`([^a-zA-Z0-9_$]|$)`).MatchString(nativeChild)) {
+		name, _, _ := strings.Cut(p, "=")
+		if !childNames[name] && rx(`(^|[^a-zA-Z0-9_$])`+regexp.QuoteMeta(name)+`([^a-zA-Z0-9_$]|$)`).MatchString(nativeChild) {
 			return false
 		}
 	}
@@ -329,6 +343,7 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	entries := map[string]string{}
 	notes := []string{}
 	modelReferences := []string{}
+	unmapped := stringSet{}
 	var selectionSetting *bool
 	for _, part := range parts {
 		if part.ExportSelectionBox != nil {
@@ -376,6 +391,9 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 		}
 		notes = append(notes, part.Notes...)
 		modelReferences = append(modelReferences, part.ModelReferences...)
+		for _, cell := range part.Unmapped {
+			unmapped[cell] = true
+		}
 	}
 	// Every converted cell of a library export uses the same symbol libraries.
 	var inputs []libraryInput
@@ -479,7 +497,8 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	groups := map[cellKey]string{}
 	dependencies := map[cellKey]stringSet{}
 	roots := map[cellKey]libraryCapture{}
-	index := []map[string]string{}
+	index := []map[string]any{}
+	instances := []instanceMaster{}
 	for _, key := range names {
 		def := definitions[key]
 		source := cellKey{def.Library, def.Cell}
@@ -495,9 +514,10 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 				dependencies[source][filename] = true
 			}
 		}
-		index = append(index, map[string]string{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "file": destination})
+		index = append(index, map[string]any{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "netlist_name": def.Spelling, "file": destination, "instances": nonNilInstances(def.Instances)})
+		instances = append(instances, def.Instances...)
 	}
-	entryIndex := []map[string]string{}
+	entryIndex := []map[string]any{}
 	for _, part := range parts {
 		if part.Entry == "" {
 			continue
@@ -557,7 +577,12 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 			first, rest, _ := strings.Cut(text, "\n")
 			files[filename] = first + "\n" + includes + rest
 		}
-		entryIndex = append(entryIndex, map[string]string{"library": part.Library, "cell": part.Cell, "file": filename})
+		entry := map[string]any{"library": part.Library, "cell": part.Cell, "file": filename}
+		if !ported {
+			entry["instances"] = nonNilInstances(part.TopInstances)
+			instances = append(instances, part.TopInstances...)
+		}
+		entryIndex = append(entryIndex, entry)
 	}
 	for source, body := range groups {
 		filename := paths[source]
@@ -582,10 +607,18 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	sort.Strings(notes)
 	modelReferences = unique(modelReferences)
 	sort.Strings(modelReferences)
-	return files, map[string]any{"version": version, "backend": "go", "kind": "library", "export_selection_box": selectionSetting == nil || *selectionSetting, "file_mode": "per-cell", "library": library, "format": dialect, "entries": entryIndex, "definitions": index, "symbol_libraries": libraryReport(libraries), "symbol_only_cells": mode.Kind, "symbol_only_files": symbolOnlyFiles, "symbol_package": symbolPackage, "notes": notes, "behavior_model_references": modelReferences}
+	return files, map[string]any{"version": version, "backend": "go", "kind": "library", "export_selection_box": selectionSetting == nil || *selectionSetting, "file_mode": "per-cell", "library": library, "format": dialect, "entries": entryIndex, "definitions": index, "symbol_libraries": libraryReport(libraries), "symbol_only_cells": mode.Kind, "symbol_only_files": symbolOnlyFiles, "symbol_package": symbolPackage, "notes": notes, "behavior_model_references": modelReferences,
+		"masters": mastersOf(unmapped, instances), "unmapped_cells": sortedSet(unmapped)}
 }
 
 func runLibraryMerge(request string, fields []node, resourceDir string) map[string]any {
+	// v5 adds the skipped libraries, as export job v10 has them.
+	var skips []skippedLibrary
+	if len(fields) == 14 && fields[0].atom == "rnl-library-merge-v5" {
+		skips = readSkippedLibraries(fields[13])
+		fields = fields[:13]
+		fields[0] = atom("rnl-library-merge-v4")
+	}
 	// v4 adds the mode of the symbol-only cells and the name of their package;
 	// v3 had a flag for symbols.rnl, which is no longer written.
 	kind, name := "", ""
@@ -609,7 +642,11 @@ func runLibraryMerge(request string, fields []node, resourceDir string) map[stri
 	files, report := assembleLibrary(readParts(fields[6].list), library, dialect, split, mode, resourceDir)
 	// The native includes of a library export are absolute; a relative one is
 	// relative to a cell job's directory, which the merge does not know.
-	addModelFiles(files, report, "")
+	addModelFiles(files, report, "", skips)
+	report["skipped_libraries"] = skippedNames(skips)
+	if unknown := unknownSkippedLibraries(skips); len(unknown) > 0 {
+		report["warnings"] = unknown
+	}
 	report["include_external_cells"], report["include_hierarchy"] = fields[7].atom == "t", fields[8].atom == "t"
 	skipped := []string{}
 	if len(fields) >= 10 {

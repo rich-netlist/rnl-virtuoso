@@ -47,6 +47,14 @@ procedure(rnlTestPublicAPI()
     rnlTestAPIAssert(!rnlLastExportId && !rnlActiveJob && !rnlActiveBatch "invalid starts left a job")
     rnlTestAPIAssert(equal(rnlViewList(" schematic_ideal  schematic schematic_ideal " "test")
       list("schematic_ideal" "schematic")) "view order or deduplication")
+    ; Skipped libraries: names in order, once each; the exported library and
+    ; other values than names are refused; an undefined one has no directory.
+    rnlTestAPIAssert(equal(mapcar('car rnlSkipLibraryList(" rnl_skip_b  rnl_skip_a rnl_skip_b " "lib"))
+      list("rnl_skip_b" "rnl_skip_a")) "skipped library order or deduplication")
+    rnlTestAPIAssert(cadr(car(rnlSkipLibraryList(list("rnl_skip_undefined") "lib"))) == "" "undefined skipped library has a directory")
+    rnlTestAPIAssert(!rnlSkipLibraryList(nil "lib") "empty skip list")
+    foreach(value list(list("lib") "other lib" list(1) list("") 7)
+      rnlTestAPIAssert(!errset(rnlSkipLibraryList(value "lib") nil) sprintf(nil "accepted skip list %L" value)))
 
     rnlTestAPIAssert(rnlOutputPath("/rnl-api-validation-output") == "/rnl-api-validation-output" "valid native output path rejected")
     foreach(path list("/tmp/space path" "/tmp/a;b" "/tmp/a$b")

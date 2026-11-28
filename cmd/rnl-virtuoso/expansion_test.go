@@ -54,7 +54,7 @@ func TestNativeParallelRequiresIdenticalBoundaryNodes(t *testing.T) {
 
 func TestCDFOrderIgnoresOnlyBlankSeparators(t *testing.T) {
 	orders := loadOrders(`(("demoPDK" "res" ("PLUS" " " "MINUS" "" "B")))`)
-	if !reflect.DeepEqual(orders[cellKey{"demoPDK", "res"}], []string{"PLUS", "MINUS", "B"}) {
+	if !reflect.DeepEqual(orders[0].Ports, []string{"PLUS", "MINUS", "B"}) {
 		t.Fatal(orders)
 	}
 }

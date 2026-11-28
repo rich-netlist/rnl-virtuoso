@@ -133,7 +133,13 @@ func TestAliasesAndEscapingAreData(t *testing.T) {
 	if got := quote(`a"b\c`); got != `"a""b\c"` {
 		t.Fatalf("quote %q", got)
 	}
-	if got := loadOrders(`(("a" "b" ("P" "N")))`); !reflect.DeepEqual(got, map[cellKey][]string{{"a", "b"}: {"P", "N"}}) {
+	if got := loadOrders(`(("a" "b" ("P" "N")))`); !reflect.DeepEqual(got, []orderEntry{{Library: "a", Cell: "b", Ports: []string{"P", "N"}}}) {
+		t.Fatalf("orders %v", got)
+	}
+	// Since 0.11.0 a row also gives the view the netlister uses and the CDF
+	// default values; a parameter without a value reads as nil.
+	want := []orderEntry{{Library: "a", Cell: "b", Ports: []string{"P"}, View: "schematic", Parameters: []cdfParameter{{"gain", "2"}, {"w", "nil"}}}}
+	if got := loadOrders(`(("a" "b" ("P") "schematic" (("gain" "2") ("w" nil))))`); !reflect.DeepEqual(got, want) {
 		t.Fatalf("orders %v", got)
 	}
 	skill := parse(`("a\"b" "c\\d")`, true)

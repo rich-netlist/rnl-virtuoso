@@ -19,6 +19,10 @@ type block struct {
 	InstanceOrder     []string
 	Expansions        map[string]*nativeExpansion
 	Globals           stringSet
+	// The spellings the native netlist writes: the subcircuit's name in its
+	// header, and the master or model each instance calls, such as a\-b.
+	Spelling      string
+	CallSpellings map[string]string
 }
 type statement struct {
 	Start, End int
@@ -169,7 +173,11 @@ func readNative(text, top, dialect string) ([]string, map[string]*block, []strin
 					ports = append(ports, w)
 				}
 			}
-			current = &block{Name: words[1], Ports: ports, Start: s.Start, Library: lib, Cell: cellName, Instances: map[string][]string{}}
+			spelling := words[1]
+			if dialect == "spectre" {
+				spelling = nameTokens.FindAllString(stmt, -1)[1]
+			}
+			current = &block{Name: words[1], Spelling: spelling, Ports: ports, Start: s.Start, Library: lib, Cell: cellName, Instances: map[string][]string{}, CallSpellings: map[string]string{}}
 			blocks[key] = current
 			keys = append(keys, key)
 			if dialect == "cdl" {
@@ -218,7 +226,7 @@ func readNative(text, top, dialect string) ([]string, map[string]*block, []strin
 						if cn == "" {
 							cn = top
 						}
-						root = &block{Name: top, Start: s.Start, Library: lib, Cell: cn, Instances: map[string][]string{}}
+						root = &block{Name: top, Spelling: spectreName(top), Start: s.Start, Library: lib, Cell: cn, Instances: map[string][]string{}, CallSpellings: map[string]string{}}
 						blocks[top] = root
 						keys = append(keys, top)
 					}
@@ -235,6 +243,11 @@ func readNative(text, top, dialect string) ([]string, map[string]*block, []strin
 			}
 			b.Instances[key] = words
 			b.InstanceOrder = append(b.InstanceOrder, key)
+			if dialect == "spectre" {
+				b.CallSpellings[key] = device.FindStringSubmatch(stmt)[3]
+			} else {
+				b.CallSpellings[key] = nativeModel(words, dialect)
+			}
 			if expansion != nil {
 				if expansionBlock != nil && expansionBlock != b {
 					fail("Native PDK expansion crosses a circuit boundary")
@@ -247,7 +260,7 @@ func readNative(text, top, dialect string) ([]string, map[string]*block, []strin
 	// An interface-only schematic has source identity comments but no device
 	// statements. Keep its empty root so EDIF can supply ports and drawing.
 	if dialect == "spectre" && root == nil && current == nil && cellName == top && blocks[top] == nil {
-		root = &block{Name: top, Library: lib, Cell: top, Start: len(lines), Close: len(lines), End: len(lines), Instances: map[string][]string{}}
+		root = &block{Name: top, Spelling: spectreName(top), Library: lib, Cell: top, Start: len(lines), Close: len(lines), End: len(lines), Instances: map[string][]string{}, CallSpellings: map[string]string{}}
 		blocks[top] = root
 		keys = append(keys, top)
 	}

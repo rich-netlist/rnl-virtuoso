@@ -36,6 +36,7 @@ Only library, cell and destination are required. The example lists all defaults.
 | `format` | `"spectre"` or `"cdl"`; CDL is LVS output and may omit simulation sources |
 | `hierarchy` | `t` includes descendants; `nil` emits the current level with child interfaces |
 | `external` | `t` includes referenced foreign cells; `nil` retains their interfaces only |
+| `skipLibraries` | List of library names, or one space-separated string, whose cells are not exported whatever `external` says: their instances keep their calls and symbols, their Verilog-A files are not copied. Default `nil`. Naming the exported library is an error. Since 0.11.0. Applies to cell and library exports; see [skipped libraries](export.md#skipped-libraries-0110). |
 | `fileMode` | `"separate"` (per cell) or `"combined"` |
 | `scale` | Positive EDIF units per RNL unit, default `10.0` |
 
@@ -57,7 +58,7 @@ External cells are excluded by default, matching the CIW form. There is no
 hierarchy or file-mode option for a library. Cell failures are recorded and
 skipped; a successful merge can therefore be **partial**.
 
-The `wait`, `autoCheckSave`, `exportSelectionBox` and `symbolLibraries` keywords also apply to library export.
+The `wait`, `autoCheckSave`, `exportSelectionBox`, `symbolLibraries` and `skipLibraries` keywords also apply to library export.
 Two keywords apply only to it (0.10.0+): `symbolOnlyCells` is `"subcircuit"`
 (default; each cell without schematic becomes `<cell>.scs` / `.sp`, an empty
 subcircuit with its symbol, included by the portless tops that call it) or
@@ -142,7 +143,9 @@ relaunching: a timeout does not cancel an existing export.
 `install_directory`, `busy`, and `active_id`. Since 0.9.5 it also returns
 `blocking_export: t` and `output_workspace: t` for blocking calls and work files
 contained in the output directory, and since 0.10.0 `symbol_libraries: t` for
-`?symbolLibraries` and `symbol_only_cells: t` for `?symbolOnlyCells`. Older releases lack these capabilities.
+`?symbolLibraries` and `symbol_only_cells: t` for `?symbolOnlyCells`, and since
+0.11.0 `skip_libraries: t` for `?skipLibraries` and `report_masters: t` for the
+instances and `masters` of the report. Older releases lack these capabilities.
 The active ID can describe a menu job; then wait for `busy` to clear instead of
 querying public job history.
 

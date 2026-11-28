@@ -27,12 +27,13 @@ type headlessConfig struct {
 	EnvCSH          []string `json:"env_csh"`
 	Virtuoso        string   `json:"virtuoso"`
 	SymbolLibraries []string `json:"symbol_libraries"`
+	SkipLibraries   []string `json:"skip_libraries"`
 }
 type headlessOptions struct {
 	Project, Library, Cell, Output, Logs, Install, Virtuoso                      string
 	Config, Format, FileMode, View, SchematicViews, SymbolViews                  string
 	SymbolOnlyCells, SymbolPackageName                                           string
-	EnvCSH, SymbolLibraries                                                      cshFiles
+	EnvCSH, SymbolLibraries, SkipLibraries                                       cshFiles
 	Hierarchy, External, AutoCheckSave, SelectionBox, CDSInit, Verbose, NoConfig bool
 	Scale                                                                        float64
 	Timeout                                                                      time.Duration
@@ -65,6 +66,7 @@ func parseHeadlessOptions(args []string, exe string, stderr io.Writer) (headless
 	fs.StringVar(&o.Virtuoso, "virtuoso", "virtuoso", "Virtuoso executable name or path")
 	fs.Var(&o.EnvCSH, "env-csh", "Source this C shell environment file before launch; repeatable, overrides config")
 	fs.Var(&o.SymbolLibraries, "symbol-library", "RNL symbol library package (.rnl), highest priority first; repeatable, overrides config (default: bundled eda-symbol)")
+	fs.Var(&o.SkipLibraries, "skip-library", "Library whose cells are not exported: instances keep their calls and symbols, and its Verilog-A files are not copied; repeatable, added to the config's skip_libraries")
 	fs.StringVar(&o.Config, "config", "", "Environment JSON (default: ~/.config/rnl-virtuoso/config.json or XDG_CONFIG_HOME)")
 	fs.BoolVar(&o.NoConfig, "no-config", false, "Ignore the automatic environment config")
 	fs.StringVar(&o.Format, "format", "spectre", "spectre or cdl")
@@ -179,6 +181,9 @@ func parseHeadlessOptions(args []string, exe string, stderr io.Writer) (headless
 					o.SymbolLibraries = append(o.SymbolLibraries, p)
 				}
 			}
+			// Unlike the other lists, the skipped libraries of the config and
+			// of the command line add up.
+			o.SkipLibraries = append(append(cshFiles{}, cfg.SkipLibraries...), o.SkipLibraries...)
 			if !seen["virtuoso"] && cfg.Virtuoso != "" {
 				o.Virtuoso = cfg.Virtuoso
 				if strings.ContainsAny(o.Virtuoso, "/\\") {
@@ -234,7 +239,20 @@ func parseHeadlessOptions(args []string, exe string, stderr io.Writer) (headless
 			return o, err
 		}
 	}
-	for _, v := range append(append([]string{o.Library, o.Cell, o.Project, o.Output, o.Logs, o.Install, o.Virtuoso, o.View, o.SchematicViews, o.SymbolViews}, o.EnvCSH...), o.SymbolLibraries...) {
+	skips := cshFiles{}
+	for _, l := range o.SkipLibraries {
+		if strings.TrimSpace(l) == "" || strings.ContainsAny(l, " \t") {
+			return o, fmt.Errorf("--skip-library and skip_libraries take one library name each, not %q", l)
+		}
+		if l == o.Library {
+			return o, fmt.Errorf("library %s is being exported and cannot be skipped", l)
+		}
+		if !contains(skips, l) {
+			skips = append(skips, l)
+		}
+	}
+	o.SkipLibraries = skips
+	for _, v := range append(append(append([]string{o.Library, o.Cell, o.Project, o.Output, o.Logs, o.Install, o.Virtuoso, o.View, o.SchematicViews, o.SymbolViews}, o.EnvCSH...), o.SymbolLibraries...), o.SkipLibraries...) {
 		for _, ch := range v {
 			if ch < 32 || ch == 127 {
 				return o, errors.New("names and paths must not contain control characters")
@@ -285,6 +303,13 @@ func headlessDriver(o headlessOptions) string {
 			libraries = append(libraries, q(p))
 		}
 		call += " ?symbolLibraries list(" + strings.Join(libraries, " ") + ")"
+	}
+	if len(o.SkipLibraries) > 0 {
+		names := []string{}
+		for _, l := range o.SkipLibraries {
+			names = append(names, q(l))
+		}
+		call += " ?skipLibraries list(" + strings.Join(names, " ") + ")"
 	}
 	call += " ?wait t)"
 	return "let((result status port state rnlPreparedOutput)\n" +
@@ -526,4 +551,13 @@ func headlessCLI(args []string, exe string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	return code
+}
+
+func contains(list []string, value string) bool {
+	for _, v := range list {
+		if v == value {
+			return true
+		}
+	}
+	return false
 }

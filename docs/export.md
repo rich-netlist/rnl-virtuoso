@@ -18,6 +18,7 @@ the schematic-editor entry. No editor window is required.
 | Root circuit | A schematic with ports becomes a subcircuit; one without ports remains the file-level circuit. |
 | Include subcircuits | Keep native netlist hierarchy; never flatten. When off, only the current block remains. |
 | Include referenced external cells | Export foreign schematic definitions when enabled; otherwise retain their calls and interface symbols. Available for both cell and library exports. |
+| Skip libraries | Library names, space-separated (0.11.0+). Their cells are not exported, whatever the external-cell option: instances keep their calls and are drawn with their symbols, and their Verilog-A files are not copied. See [skipped libraries](#skipped-libraries-0110). |
 | Subcircuits | Single-cell exports can use one combined file or one file per cell. Libraries always use one file per cell. |
 | EDIF units per RNL unit | Defaults to 10, matching the tested native export and `eda-symbol` dimensions. |
 
@@ -127,7 +128,9 @@ The common output directory contains:
   `symbol_libraries`, `symbol_only_cells` (the mode), `symbol_only_files` (each
   cell's file, or `null` and the view that defines it), `symbol_package` (name,
   version, file, mapping and symbols), model references, the copied Verilog-A
-  files (`behavior_model_files`), notes and skipped cells.
+  files (`behavior_model_files`), notes and skipped cells, and, as a cell export
+  does, the instances of every definition and entry and the `masters` they draw
+  (see [the report](#instances-and-masters-in-the-report-0110)).
 
 ### PDK symbols
 
@@ -232,6 +235,65 @@ bus ranges such as `FRAME<0:15>` and `FRAME<15:0>` are equivalent interfaces;
 the converter preserves their respective graphic order and native electrical
 mapping. Missing or extra members still fail.
 
+## Skipped libraries (0.11.0+)
+
+A list of libraries whose cells an export does not write: `?skipLibraries`
+(a list of names, or one space-separated string) on `rnlExportCell` and
+`rnlExportLibrary`, the forms' **Skip libraries** field, or the headless
+`--skip-library LIB` (repeatable) and the config key `skip_libraries`, which add
+up. Use it for libraries whose cells belong elsewhere, such as a foundry's
+standard or IO cells, or another team's designs. rnl-virtuoso does not judge
+whether a library may be exported; which ones to skip is the user's decision.
+
+- The cells of a skipped library are not exported, in any mode and whatever the
+  external-cell option: no subcircuit or file is written for them, and the
+  front end neither descends into them nor checks and saves them.
+- Their instances stay: the native call is written as the netlister wrote it,
+  and the instance is drawn with its symbol, as the instances of an external
+  cell are when the external-cell option is off.
+- Their Verilog-A files are not copied into `veriloga/`: an `ahdl_include` of a
+  file inside a skipped library's directory keeps its original path, with a note.
+- The native netlister and EDIF Out still read the cells below a skipped
+  instance; only the export leaves them out.
+- The report lists the libraries in effect under `skipped_libraries`; a name that
+  `cds.lib` does not define is skipped anyway, with a warning. Their instances
+  have the kind `skipped` in `masters`.
+- Naming the exported library itself is an error.
+
+## Instances and masters in the report (0.11.0+)
+
+`export-report.json` tells, for every instance of the exported circuits, which
+cell it draws and how the export treats that cell, so a reader can separate
+foundry cells, IO cells and other libraries' designs even when their definitions
+are not exported:
+
+- `definitions` lists each exported subcircuit, in every file mode: `library`,
+  `cell`, `subcircuit` (the name), `netlist_name` (the name as the netlist writes
+  it), `instances`, and, with separate files, `file`.
+- `top_instances` lists the instances of a portless top, which is no subcircuit.
+- An instance is `{name, library, cell, view, netlist_name, kind}`: its name in
+  the schematic, the cell it draws, the view the native netlister uses for that
+  cell (a schematic view, `spectre`, `veriloga`, `auCdl`, or the placed view when
+  netlisting stops there), the master or model its native statement calls, and
+  the kind of that cell in this export.
+- `masters` groups the instances by `library`, `cell` and `view`: `kind`,
+  `netlist_names` (each spelling the netlist uses for it, one for a subcircuit,
+  possibly several model names for a device), `instances` (how many) and
+  `unmapped` (no symbol library maps the cell, so its EDIF symbol is drawn; the
+  same cells are listed in `unmapped_cells`).
+- A kind is `exported` (its subcircuit is in the export), `external` (another
+  library's cell that the export leaves out because the external-cell option is
+  off), `omitted` (left out because the export has no subcircuits or only the
+  current level), `skipped` (a cell of a skipped library) or `primitive` (no
+  subcircuit of its own in the netlist: a device, a model or a Verilog-A module).
+- `top_netlist_name` is the top's name as the netlist writes it.
+
+A name that Spectre must escape, such as a cell `a-b`, is written `a\-b` in the
+netlist; `netlist_name` gives that spelling beside the cell name in the report.
+A library export's `library-report.json` has the same fields: its `definitions`
+and `entries` list their instances, and `masters` and `unmapped_cells` cover the
+whole library.
+
 ## Conversion contract
 
 - Electrical statements come from native `si`: Spectre uses the configured
@@ -247,6 +309,11 @@ mapping. Missing or extra members still fail.
   the exporter process exits zero; terminal mismatch diagnostics identify the
   selected views and the missing names. Source views are never repaired automatically.
   The current circuit gets a `subckt` wrapper if its EDIF interface has ports;
+  its parameters (`pPar` in its instances) are declared with the default values
+  of the cell's CDF, `parameters gain=2`, as the native netlister declares them
+  when another cell uses the cell (0.11.0+). A parameter whose CDF has no default
+  value, or one that is not a single Spectre token, is declared without a value,
+  with a warning in the report;
   a portless CDL root has its native wrapper removed. Device statements stay
   intact, and global declarations/model references stay outside the wrapper.
   The converter adds RNL comments without rewriting device nodes, values or
@@ -304,7 +371,7 @@ mapping. Missing or extra members still fail.
   other file keeps its name, and a second file of the same name gets `_2`. The
   report lists the original references under `behavior_model_references` and
   each copy under `behavior_model_files`. A file that cannot be read keeps its
-  original path, with a note. Files that a Verilog-A file includes in turn are
+  original path, with a note, and so does a file of a skipped library. Files that a Verilog-A file includes in turn are
   not copied. Ordinary `veriloga` takes precedence over `veriloga_ans` when both
   exist.
 - Leaf instances take their symbols from the **symbol libraries**: RNL packages
