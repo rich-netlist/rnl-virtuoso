@@ -260,6 +260,24 @@ whether a library may be exported; which ones to skip is the user's decision.
   have the kind `skipped` in `masters`.
 - Naming the exported library itself is an error.
 
+## The netlister's time line (0.11.0+)
+
+The native netlister writes the time it ran into the header of each netlist:
+`// Generated on: …` in Spectre, `* Netlisted on: …` in CDL. By default the
+export keeps that line, so its netlists are written as before.
+
+With `?generatedOnLine nil` on `rnlExportCell` or `rnlExportLibrary`, or the
+headless `--generated-on-line=false` or config key `generated_on_line: false`
+(the command line wins over the config), every netlist the export writes, in
+cell and library exports alike, leaves out that one line. The other header lines,
+`// Generated for:`, the design library, cell and view and the RNL header, stay
+as they are, and so does a line of the same text after the header. Two such
+exports of an unchanged design then write the same netlists, byte for byte.
+
+The report gives the setting as `generated_on_line` (`true` keeps the line),
+beside `skipped_libraries`. The report itself still names the output and work
+directories of its run.
+
 ## Instances and masters in the report (0.11.0+)
 
 `export-report.json` tells, for every instance of the exported circuits, which

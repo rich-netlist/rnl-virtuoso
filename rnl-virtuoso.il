@@ -335,7 +335,7 @@ procedure(rnlSymbolLibraryList(value)
   )
 )
 
-procedure(rnlStartExport(lib cell view destination hierarchy split scale @optional (format "spectre") (scope "") (capture nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolPackage nil) (skipLibraries nil))
+procedure(rnlStartExport(lib cell view destination hierarchy split scale @optional (format "spectre") (scope "") (capture nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolPackage nil) (skipLibraries nil) (generatedOnLine t))
   let((cv rows work port cds command simulator hasSymbol symbol annotations annotationRows schematicList symbolList symbolView symbolSelections symbolRows selectionBoxes selectionRows)
     rnlPreflightError = nil
     when(rnlActiveJob error("An RNL export is already running.\n"))
@@ -416,13 +416,14 @@ procedure(rnlStartExport(lib cell view destination hierarchy split scale @option
     close(port)
     port = outfile(strcat(work "/request.sx"))
     ; symbolPackage, for a cell of a library export whose symbol-only cells form
-    ; a package: list(mode name directory symbolParts). Last, the skipped
-    ; libraries: list(name directory) each.
-    fprintf(port "%L\n" list("rnl-export-job-v10" rnlInstallDirectory lib cell view cds
+    ; a package: list(mode name directory symbolParts). Then the skipped
+    ; libraries, list(name directory) each, and whether the netlists keep the
+    ; netlister's line with the time it ran.
+    fprintf(port "%L\n" list("rnl-export-job-v11" rnlInstallDirectory lib cell view cds
       getWorkingDir() destination hierarchy split scale car(getInstallPath()) format hasSymbol scope capture schematicViews symbolViews if(symbolView then symbolView else "") exportSelectionBox symbolLibraries
       if(symbolPackage then car(symbolPackage) else "") if(symbolPackage then cadr(symbolPackage) else "")
       if(symbolPackage then caddr(symbolPackage) else "") if(symbolPackage then cadddr(symbolPackage) else nil)
-      skipLibraries))
+      skipLibraries if(generatedOnLine then t else nil)))
     close(port)
     command = strcat(rnlShellQuote(strcat(rnlInstallDirectory "/bin/rnl-virtuoso")) " "
       rnlShellQuote(strcat(work "/request.sx")))

@@ -129,7 +129,7 @@ procedure(rnlShowCIWExport()
   )
 )
 
-procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional (format "spectre") (external nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolOnlyCells "subcircuit") (symbolPackageName "") (skipLibraries nil))
+procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional (format "spectre") (external nil) (notify t) (schematicViews "schematic") (symbolViews "symbol") (exportSelectionBox t) (autoCheckSave t) (symbolLibraries nil) (symbolOnlyCells "subcircuit") (symbolPackageName "") (skipLibraries nil) (generatedOnLine t))
   let((library tasks skipped work schematicList symbolList selected)
     when(rnlActiveJob || rnlActiveBatch error("An RNL export is already running.\n"))
     ; Check the arguments before the library, so that a bad one is reported
@@ -165,7 +165,7 @@ procedure(rnlStartLibraryExport(lib destination hierarchy split scale @optional 
     work = rnlCreateOutputWork(destination)
     rnlActiveBatch = list(nil 'library lib 'destination destination 'notify notify
       'hierarchy hierarchy 'split t 'scale scale 'format format 'external external
-      'schematicViews schematicViews 'symbolViews symbolViews 'exportSelectionBox exportSelectionBox 'autoCheckSave autoCheckSave 'symbolLibraries symbolLibraries 'symbolOnlyCells symbolOnlyCells 'symbolPackageName symbolPackageName 'skipLibraries skipLibraries 'symbolParts nil 'tasks tasks 'parts nil 'failures nil 'skipped skipped 'directory work 'phase "cells" 'count 0 'total length(tasks))
+      'schematicViews schematicViews 'symbolViews symbolViews 'exportSelectionBox exportSelectionBox 'autoCheckSave autoCheckSave 'symbolLibraries symbolLibraries 'symbolOnlyCells symbolOnlyCells 'symbolPackageName symbolPackageName 'skipLibraries skipLibraries 'generatedOnLine if(generatedOnLine then t else nil) 'symbolParts nil 'tasks tasks 'parts nil 'failures nil 'skipped skipped 'directory work 'phase "cells" 'count 0 'total length(tasks))
     rnlLastBatch = rnlActiveBatch
     printf("RNL: library %s: %d cells; work: %s\n" lib length(tasks) work)
     rnlBatchNext()
@@ -242,7 +242,7 @@ procedure(rnlBatchNext()
             batch->scale batch->format if(batch->external then "" else batch->library) t t batch->schematicViews batch->symbolViews batch->exportSelectionBox batch->autoCheckSave batch->symbolLibraries
             when(batch->symbolOnlyCells == "package"
               list("package" batch->symbolPackageName strcat(batch->directory "/symbol-package") reverse(batch->symbolParts)))
-            foreach(mapcar skip batch->skipLibraries car(skip)))
+            foreach(mapcar skip batch->skipLibraries car(skip)) batch->generatedOnLine)
         else rnlStartSymbolJob(batch->library car(task) batch->scale batch->format cadr(task) batch->schematicViews batch->symbolViews batch->exportSelectionBox)) t)
       batch->starting = nil
       unless(result
@@ -251,9 +251,9 @@ procedure(rnlBatchNext()
     unless(rnlActiveJob
       batch->phase = "merge"
       port = outfile(strcat(batch->directory "/request.sx"))
-      fprintf(port "%L\n" list("rnl-library-merge-v5" rnlInstallDirectory batch->library
+      fprintf(port "%L\n" list("rnl-library-merge-v6" rnlInstallDirectory batch->library
         batch->destination batch->format batch->split reverse(batch->parts) batch->external batch->hierarchy batch->skipped reverse(batch->failures)
-        batch->symbolOnlyCells batch->symbolPackageName batch->skipLibraries))
+        batch->symbolOnlyCells batch->symbolPackageName batch->skipLibraries batch->generatedOnLine))
       close(port)
       command = strcat(rnlShellQuote(strcat(rnlInstallDirectory "/bin/rnl-virtuoso")) " "
         rnlShellQuote(strcat(batch->directory "/request.sx")))

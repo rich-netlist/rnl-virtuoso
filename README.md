@@ -100,7 +100,9 @@ Run in the project containing `cds.lib`, or pass `--project`. Omit `--cell` to
 export the library. The CLI starts Virtuoso, waits and reports the result; no
 bridge or handwritten SKILL is needed. Environment files can be given with
 `--env-csh` or saved in user config. Use `--auto-check-save=false` for read-only
-export, and `--skip-library LIB` for each library whose cells are not to be exported. See [headless usage](docs/headless.md) for setup, options and exit codes.
+export, `--skip-library LIB` for each library whose cells are not to be exported,
+and `--generated-on-line=false` for netlists without the netlister's time line,
+so that re-exports of an unchanged design are identical. See [headless usage](docs/headless.md) for setup, options and exit codes.
 
 ## Scripts and agents
 

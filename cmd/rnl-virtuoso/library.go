@@ -621,6 +621,15 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 }
 
 func runLibraryMerge(request string, fields []node, resourceDir string) map[string]any {
+	// v6 adds whether the netlists keep the netlister's line with the time it
+	// ran, as export job v11 has it. The cell jobs leave it out of the native
+	// netlists they capture, so the merge only reports it.
+	generatedOn := true
+	if len(fields) == 15 && fields[0].atom == "rnl-library-merge-v6" {
+		generatedOn = requestBoolean(fields[14])
+		fields = fields[:14]
+		fields[0] = atom("rnl-library-merge-v5")
+	}
 	// v5 adds the skipped libraries, as export job v10 has them.
 	var skips []skippedLibrary
 	if len(fields) == 14 && fields[0].atom == "rnl-library-merge-v5" {
@@ -652,7 +661,7 @@ func runLibraryMerge(request string, fields []node, resourceDir string) map[stri
 	// The native includes of a library export are absolute; a relative one is
 	// relative to a cell job's directory, which the merge does not know.
 	addModelFiles(files, report, "", skips)
-	report["skipped_libraries"] = skippedNames(skips)
+	report["skipped_libraries"], report["generated_on_line"] = skippedNames(skips), generatedOn
 	report["warnings"] = append(unknownSkippedLibraries(skips), report["warnings"].([]string)...)
 	report["include_external_cells"], report["include_hierarchy"] = fields[7].atom == "t", fields[8].atom == "t"
 	skipped := []string{}

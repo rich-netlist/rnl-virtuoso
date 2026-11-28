@@ -75,6 +75,9 @@ unrelated interactive/bridge startup to work around an unexplained failure.
 - `--skip-library LIB` (repeatable, 0.11.0+, adds to the config's
   `skip_libraries`): that library's cells are not exported; instances keep their
   calls and symbols. Use only libraries the user names; `--lib` cannot be skipped.
+- `--generated-on-line=false` (0.11.0+, config `generated_on_line`) leaves the
+  netlister's `// Generated on:` line out of every netlist, so that re-exports of
+  an unchanged design are identical; by default the line stays.
 - `--symbol-library PATH` (repeatable, highest priority first) replaces the
   bundled `eda-symbol` with the given RNL symbol libraries; use only packages the
   user names. Config key `symbol_libraries`;
