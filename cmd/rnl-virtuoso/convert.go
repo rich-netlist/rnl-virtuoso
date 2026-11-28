@@ -1025,6 +1025,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 		parts.ExportSelectionBox = &boxPolicy.native
 		captureConversion(parts, keys, selected, blocks, source, cells, rendered, exported, topkey, rootSub, scale, &notes, in.NameMaps, instancesByKey)
 		parts.Unmapped = sortedSet(unmapped)
+		parts.Warnings = unique(warnings)
 	}
 	sortedKeys := append([]string{}, keys...)
 	sort.SliceStable(sortedKeys, func(i, j int) bool { return blocks[sortedKeys[i]].Start < blocks[sortedKeys[j]].Start })

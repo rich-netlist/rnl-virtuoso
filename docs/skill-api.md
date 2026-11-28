@@ -131,7 +131,8 @@ inputs, scratch and logs stay below `<output>/.rnl/`; the job ID normally names
 at the output root and the completion report is written last. Retain `.rnl` when
 collecting diagnostics; a failed output must not be mistaken for a finished export.
 After success or partial completion, read the report. The library report has
-`complete`, `successful_cells` and `failed_cells` including reasons and logs.
+`complete`, `successful_cells` and `failed_cells` including reasons and logs,
+and its `warnings` gather those of every cell, each prefixed with its cell.
 Conversion success does not mean the circuit was simulated.
 
 For asynchronous polling, return control to Virtuoso between polls so IPC callbacks can run. Bridge callers

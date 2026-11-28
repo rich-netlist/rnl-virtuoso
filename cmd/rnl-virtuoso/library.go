@@ -44,6 +44,8 @@ type libraryCapture struct {
 	// their EDIF symbols for want of a symbol library mapping.
 	TopInstances []instanceMaster `json:",omitempty"`
 	Unmapped     []string         `json:",omitempty"`
+	// Warnings are those of the cell job's own report.
+	Warnings []string `json:",omitempty"`
 }
 
 func publicSymbol(c *cell, scale float64, notes *[]string) librarySymbol {
@@ -343,6 +345,7 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	entries := map[string]string{}
 	notes := []string{}
 	modelReferences := []string{}
+	warnings := []string{}
 	unmapped := stringSet{}
 	var selectionSetting *bool
 	for _, part := range parts {
@@ -391,6 +394,10 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 		}
 		notes = append(notes, part.Notes...)
 		modelReferences = append(modelReferences, part.ModelReferences...)
+		// A cell job's warnings name the cell whose job gave them.
+		for _, warning := range part.Warnings {
+			warnings = append(warnings, part.Library+"/"+part.Cell+": "+warning)
+		}
 		for _, cell := range part.Unmapped {
 			unmapped[cell] = true
 		}
@@ -607,8 +614,10 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 	sort.Strings(notes)
 	modelReferences = unique(modelReferences)
 	sort.Strings(modelReferences)
+	warnings = unique(warnings)
+	sort.Strings(warnings)
 	return files, map[string]any{"version": version, "backend": "go", "kind": "library", "export_selection_box": selectionSetting == nil || *selectionSetting, "file_mode": "per-cell", "library": library, "format": dialect, "entries": entryIndex, "definitions": index, "symbol_libraries": libraryReport(libraries), "symbol_only_cells": mode.Kind, "symbol_only_files": symbolOnlyFiles, "symbol_package": symbolPackage, "notes": notes, "behavior_model_references": modelReferences,
-		"masters": mastersOf(unmapped, instances), "unmapped_cells": sortedSet(unmapped)}
+		"masters": mastersOf(unmapped, instances), "unmapped_cells": sortedSet(unmapped), "warnings": warnings}
 }
 
 func runLibraryMerge(request string, fields []node, resourceDir string) map[string]any {
@@ -644,9 +653,7 @@ func runLibraryMerge(request string, fields []node, resourceDir string) map[stri
 	// relative to a cell job's directory, which the merge does not know.
 	addModelFiles(files, report, "", skips)
 	report["skipped_libraries"] = skippedNames(skips)
-	if unknown := unknownSkippedLibraries(skips); len(unknown) > 0 {
-		report["warnings"] = unknown
-	}
+	report["warnings"] = append(unknownSkippedLibraries(skips), report["warnings"].([]string)...)
 	report["include_external_cells"], report["include_hierarchy"] = fields[7].atom == "t", fields[8].atom == "t"
 	skipped := []string{}
 	if len(fields) >= 10 {

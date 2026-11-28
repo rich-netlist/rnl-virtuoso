@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -333,5 +334,108 @@ func TestHeadlessSkipLibrariesAddUpWithTheConfig(t *testing.T) {
 	if o, e := parseHeadlessOptions([]string{"--lib", "work", "--out", "out", "--no-config"}, "/tool/bin/rnl-virtuoso", io.Discard); e != nil || len(o.SkipLibraries) != 0 ||
 		strings.Contains(headlessDriver(o), "?skipLibraries") {
 		t.Fatal(o.SkipLibraries, e)
+	}
+}
+
+// A library export gathers the warnings of its cell jobs into its own report,
+// each naming the cell whose job gave it; a cell job's report keeps its own.
+func TestLibraryReportGathersTheCellJobsWarnings(t *testing.T) {
+	in := mastersInput()
+	in.Capture = &libraryCapture{Library: "work", Cell: "top", Dialect: "spectre"}
+	_, cellReport := convert(in, testResources())
+	own := "Parameter Gm of work/top has no CDF default value; it is declared without one"
+	if !reflect.DeepEqual(cellReport["warnings"], []string{own}) || !reflect.DeepEqual(in.Capture.Warnings, []string{own}) {
+		t.Fatal(cellReport["warnings"], in.Capture.Warnings)
+	}
+	// The capture reaches the merge as a cell job writes it, through its JSON.
+	var part libraryCapture
+	if e := json.Unmarshal([]byte(jsonText(in.Capture)), &part); e != nil {
+		t.Fatal(e)
+	}
+	quiet := onlyPart("work", "quiet", libraryCapture{})
+	_, merged := assembleLibrary([]libraryCapture{quiet, part}, "work", "spectre", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
+	if got := reportJSON(t, merged)["warnings"]; !reflect.DeepEqual(got, []any{"work/top: " + own}) {
+		t.Fatal(got)
+	}
+	// A library without warnings still lists them, as an empty list.
+	_, merged = assembleLibrary([]libraryCapture{quiet}, "work", "spectre", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
+	if got := reportJSON(t, merged)["warnings"]; !reflect.DeepEqual(got, []any{}) {
+		t.Fatal(got)
+	}
+	if runtime.GOOS != "linux" {
+		t.Log("the library merge publishes its output only on Linux")
+		return
+	}
+	// The merge writes them into library-report.json, after its own.
+	output := filepath.Join(t.TempDir(), "export")
+	work := filepath.Join(output, ".rnl", "work")
+	if e := os.MkdirAll(work, 0700); e != nil {
+		t.Fatal(e)
+	}
+	partPath := filepath.Join(work, "library-parts.json")
+	writeText(partPath, jsonText(part))
+	fields := []node{atom("rnl-library-merge-v5"), atom(""), atom("work"), atom(output), atom("spectre"), atom("t"), {group: true, list: []node{atom(partPath)}}, atom("t"), atom("t"), {group: true}, {group: true}, atom("subcircuit"), atom(""), parse(`(("ghost" ""))`, true)}
+	runLibraryMerge(filepath.Join(work, "request.sx"), fields, testResources())
+	var report map[string]any
+	if e := json.Unmarshal([]byte(readText(filepath.Join(output, "library-report.json"))), &report); e != nil {
+		t.Fatal(e)
+	}
+	if want := []any{"Skipped library ghost is not defined by cds.lib", "work/top: " + own}; !reflect.DeepEqual(report["warnings"], want) {
+		t.Fatal(report["warnings"])
+	}
+}
+
+// A hyphenated cell is reported under the name its instances call in the
+// netlist, on the instance side as on the definition side, in a cell export
+// and in a library export.
+func TestHyphenatedInstanceNamesTheNetlistsCall(t *testing.T) {
+	in := mastersInput()
+	in.Capture = &libraryCapture{Library: "work", Cell: "top", Dialect: "spectre"}
+	files, cellReport := convert(in, testResources())
+	libraryFiles, libraryReport := assembleLibrary([]libraryCapture{*in.Capture}, "work", "spectre", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
+	for name, c := range map[string]struct {
+		report map[string]any
+		files  map[string]string
+	}{"cell": {cellReport, files}, "library": {libraryReport, libraryFiles}} {
+		netlist := ""
+		for path, text := range c.files {
+			if strings.HasSuffix(path, ".scs") {
+				netlist += text
+			}
+		}
+		// The name each instance statement calls, by instance name.
+		calls := map[string]string{}
+		for _, line := range strings.Split(netlist, "\n") {
+			if i, rest, ok := strings.Cut(line, " ("); ok && !strings.ContainsAny(i, " /") {
+				if _, after, ok := strings.Cut(rest, ") "); ok {
+					calls[i] = strings.Fields(after)[0]
+				}
+			}
+		}
+		report := reportJSON(t, c.report)
+		found := 0
+		for _, d := range report["definitions"].([]any) {
+			for _, i := range d.(map[string]any)["instances"].([]any) {
+				i := i.(map[string]any)
+				if i["cell"] != "a-b" {
+					continue
+				}
+				found++
+				if i["netlist_name"] != `a\-b` || calls[i["name"].(string)] != i["netlist_name"] || !strings.Contains(netlist, "subckt "+i["netlist_name"].(string)+" ") {
+					t.Fatalf("%s: %v calls %q", name, i, calls[i["name"].(string)])
+				}
+			}
+		}
+		for _, m := range report["masters"].([]any) {
+			if m := m.(map[string]any); m["cell"] == "a-b" {
+				found++
+				if !reflect.DeepEqual(m["netlist_names"], []any{calls["I0"]}) {
+					t.Fatalf("%s: %v", name, m)
+				}
+			}
+		}
+		if found != 2 {
+			t.Fatalf("%s: %d reports of a-b in %v", name, found, report)
+		}
 	}
 }
