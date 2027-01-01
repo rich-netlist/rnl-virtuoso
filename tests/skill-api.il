@@ -15,6 +15,7 @@ procedure(rnlTestPublicAPI()
     rnlAPIJobs = makeTable('rnlTestAPIJobs nil)
     rnlLastExportId = nil
     rnlTestAPIAssert(rnlTestAPIValue("api_version" rnlExporterInfo()) == 1 "API version")
+    rnlTestAPIAssert(rnlTestAPIValue("report_view_ports" rnlExporterInfo()) == t "report view and ports capability")
     rnlTestAPIAssert(rnlTestAPIValue("generated_on_line" rnlExporterInfo()) == t "generatedOnLine capability")
     foreach(expression list(
         'rnlExportStatus("missing")

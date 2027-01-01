@@ -128,14 +128,21 @@ func TestStopViewSubcktInSeparateFilesAndLibraries(t *testing.T) {
 	for _, c := range []struct{ top, body string }{{"top", deviceTop}, {"tb", deviceTestbench}} {
 		in := deviceInput(c.top, deviceSubckt, c.body)
 		in.Capture = &libraryCapture{Library: "work", Cell: c.top, Dialect: "cdl"}
-		convert(in, testResources())
+		_, cellReport := convert(in, testResources())
+		if c.top == "tb" && (cellReport["root_kind"] != "top" || len(reportJSON(t, cellReport)["definitions"].([]any)) != 0) {
+			t.Fatal(cellReport)
+		}
 		parts = append(parts, *in.Capture)
 	}
 	files, report := assembleLibrary(parts, "work", "cdl", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
 	if strings.Count(files["pdk/nmos4.sp"], ".SUBCKT nmos4") != 1 || !strings.Contains(files["tb.sp"], `.include "pdk/nmos4.sp"`) || strings.Contains(files["tb.sp"], ".SUBCKT nmos4") {
 		t.Fatal(files["tb.sp"], files["pdk/nmos4.sp"])
 	}
-	for _, d := range reportJSON(t, report)["definitions"].([]any) {
+	merged := reportJSON(t, report)
+	checkReportInterface(t, merged["entries"], "work", "tb", "schematic")
+	checkReportInterface(t, merged["entries"], "work", "top", "schematic", "A", "Y")
+	checkReportInterface(t, merged["definitions"], "work", "top", "schematic", "A", "Y")
+	for _, d := range merged["definitions"].([]any) {
 		if d.(map[string]any)["cell"] == "nmos4" {
 			t.Fatal("the device's circuit is listed as a definition")
 		}

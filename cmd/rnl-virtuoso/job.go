@@ -372,7 +372,7 @@ func runJob(request, resourceDir string) map[string]any {
 	if capture {
 		parts = &libraryCapture{Library: library, Cell: cellName, Dialect: dialect}
 	}
-	files, report := convert(convertInput{Netlist: electrical, Drawing: drawing, Orders: orders, SymbolLibraries: symbolLibraries, Top: cellName, Hierarchy: &hierarchy, Split: split, Scale: &scale, Dialect: dialect, NameMaps: maps, RootSymbol: rootSymbol, BehaviorModels: models, StylePackage: &style, LibraryScope: scope, SkipLibraries: skippedNames(skips), Capture: parts, Annotations: annotations, SymbolDrawings: symbolDrawings, ExportSelectionBox: &exportSelectionBox, SelectionBoxes: boxSnapshot, DropGeneratedOnLine: !generatedOn}, resourceDir)
+	files, report := convert(convertInput{Netlist: electrical, Drawing: drawing, Orders: orders, SymbolLibraries: symbolLibraries, Top: cellName, RootView: view, Hierarchy: &hierarchy, Split: split, Scale: &scale, Dialect: dialect, NameMaps: maps, RootSymbol: rootSymbol, BehaviorModels: models, StylePackage: &style, LibraryScope: scope, SkipLibraries: skippedNames(skips), Capture: parts, Annotations: annotations, SymbolDrawings: symbolDrawings, ExportSelectionBox: &exportSelectionBox, SelectionBoxes: boxSnapshot, DropGeneratedOnLine: !generatedOn}, resourceDir)
 	report["schematic_views"], report["symbol_views"] = schematicViews, symbolViews
 	if parts != nil {
 		parts.Notes = report["notes"].([]string)

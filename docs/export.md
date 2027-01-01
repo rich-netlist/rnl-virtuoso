@@ -292,7 +292,21 @@ are not exported:
 
 - `definitions` lists each exported subcircuit, in every file mode: `library`,
   `cell`, `subcircuit` (the name), `netlist_name` (the name as the netlist writes
-  it), `instances`, and, with separate files, `file`.
+  it), `view`, `ports`, `instances`, and, with separate files, `file`.
+- Check `report_view_ports` in `rnlExporterInfo()` or inspect the fields directly.
+  The original 0.11.0 release lacks these fields. `view` identifies the selected schematic view for that library and cell. The
+  root uses the job's source view. Older order data can leave a view unknown
+  (`""`). Native stop-view circuits have no definition row.
+- `ports` gives the decoded names in the emitted subcircuit header, in order.
+  For example, Spectre `in\<1\> in\<0\> a\-b` gives `["in<1>", "in<0>", "a-b"]`.
+  A netlister rename such as `in_1` stays `in_1`. For SPICE/CDL,
+  `rnl snapshot FILE --parts host` may normalize a ground alias such as
+  `GND` (case insensitive) to `&0`. The report keeps the header name `GND`.
+  Each context variant has its own list. An empty interface gives `[]`.
+- Library `entries` also give `view` and `ports`. A ported entry uses the
+  final root definition's port order after merging. A portless entry has
+  `ports: []`. A single-cell portless top has `root_kind: "top"` and
+  `source.view`, with no root definition or entry row.
 - `top_instances` lists the instances of a portless top, which is no subcircuit.
 - An instance is `{name, library, cell, view, netlist_name, kind}`: its name in
   the schematic, the cell it draws, the view the native netlister uses for that

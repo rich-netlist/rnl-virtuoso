@@ -82,6 +82,9 @@ source-write authorization, use CLI `--auto-check-save=false` or API
 `?autoCheckSave nil`; report stale-source errors instead of repairing them.
 
 Inspect the report; distinguish complete success from a partial library export.
+When present, read `view` and `ports` on definitions and library entries as the
+selected schematic view and decoded netlist names in header order. A portless
+library entry has `[]`. For a single portless top use `source.view`.
 Since 0.11.0 its `masters` and each definition's `instances` give the library,
 cell, view and netlist spelling every instance draws, with a kind (`exported`,
 `external`, `omitted`, `skipped`, `primitive`). Skip a library (CLI

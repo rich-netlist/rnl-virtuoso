@@ -56,6 +56,7 @@ type convertInput struct {
 	Drawing            string              `json:"drawing"`
 	Orders             []orderEntry        `json:"orders"`
 	SymbolLibraries    []libraryInput      `json:"symbol_libraries"`
+	RootView           string              `json:"-"`
 	Top                string              `json:"top"`
 	Hierarchy          *bool               `json:"hierarchy"`
 	Split              bool                `json:"split"`
@@ -322,9 +323,14 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 			fail("Cannot uniquely match native circuit %s to EDIF", b.Name)
 		}
 		source[key] = matches[0]
-		blockForCell[cellKey{matches[0].Library, matches[0].Name}] = b
+		id := cellKey{matches[0].Library, matches[0].Name}
+		blockForCell[id] = b
+		b.View = rows[id].View
 	}
 	root, rootCell := blocks[topkey], source[topkey]
+	if in.RootView != "" {
+		root.View = in.RootView
+	}
 	rootSub := len(rootCell.Ports) > 0
 	if skipped[rootCell.Library] {
 		fail("Library %s is exported and also in the list of skipped libraries", rootCell.Library)
@@ -1054,6 +1060,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 		parts = &libraryCapture{Library: rootCell.Library, Cell: rootCell.Name, Dialect: dialect}
 	}
 	if parts != nil {
+		parts.View = root.View
 		parts.ExportSelectionBox = &boxPolicy.native
 		captureConversion(parts, keys, selected, blocks, source, cells, rendered, exported, topkey, rootSub, scale, &notes, in.NameMaps, instancesByKey)
 		for _, key := range leafKeys {
@@ -1148,7 +1155,8 @@ func definitionIndex(keys []string, selected stringSet, blocks map[string]*block
 			continue
 		}
 		b, c := blocks[key], source[key]
-		index = append(index, map[string]any{"library": c.Library, "cell": c.Name, "subcircuit": b.Name, "netlist_name": b.Spelling, "instances": nonNilInstances(instances[key])})
+		index = append(index, map[string]any{"library": c.Library, "cell": c.Name, "subcircuit": b.Name, "netlist_name": b.Spelling,
+			"view": b.View, "ports": append([]string{}, b.Ports...), "instances": nonNilInstances(instances[key])})
 	}
 	return index
 }

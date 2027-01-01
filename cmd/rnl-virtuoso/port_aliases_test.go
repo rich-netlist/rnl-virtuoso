@@ -41,11 +41,15 @@ func TestPagePortAliasInHierarchicalConversion(t *testing.T) {
   (net N0 (joined (portRef (member electrical 1) (instanceRef I0))))
   (net N1 (joined (portRef (member electrical 0) (instanceRef I0)))))))`
 	native := "// Library name: work\n// Cell name: leaf\nsubckt leaf A_1 A_0\nends leaf\n// Library name: work\n// Cell name: top\nI0 (N1 N0) leaf\n"
+	escaped := strings.Replace(native, "A_1 A_0", "A\\<1\\> A\\<0\\>", 1)
+	_, raw := convert(convertInput{Top: "top", Dialect: "spectre", Drawing: testEDIF(pageAliasCell() + top), Netlist: escaped}, testResources())
+	checkReportInterface(t, reportJSON(t, raw)["definitions"], "work", "leaf", "", "A<1>", "A<0>")
 	for _, orient := range []string{"R0", "R90", "R180", "R270", "MX", "MY", "MXR90", "MYR90"} {
 		t.Run(orient, func(t *testing.T) {
 			leaf := pageAliasCell()
 			leaf = strings.Replace(leaf, "(pt -20 0)))))", "(pt -20 0)))) (instance pin (transform (origin (pt -20 0)) (orientation "+orient+"))))", 1)
-			files, _ := convert(convertInput{Top: "top", Dialect: "spectre", Drawing: testEDIF(leaf + top), Netlist: native, NameMaps: map[string]nameMap{"leaf": {"net": {"A<0>": "A_0", "A<1>": "A_1"}}}}, testResources())
+			files, report := convert(convertInput{Top: "top", Dialect: "spectre", Drawing: testEDIF(leaf + top), Netlist: native, NameMaps: map[string]nameMap{"leaf": {"net": {"A<0>": "A_0", "A<1>": "A_1"}}}}, testResources())
+			checkReportInterface(t, reportJSON(t, report)["definitions"], "work", "leaf", "", "A_1", "A_0")
 			text := files["top.scs"]
 			for _, fragment := range []string{"subckt leaf A_1 A_0\n", "I0 (N1 N0) leaf\n",
 				`@ATTACH &"A_0" &"A_1"`, `%port_0_marker @TEXT("A<0:1>", key="netname")`, `%port_1_marker @TEXT("A<0:1>", key="netname")`,

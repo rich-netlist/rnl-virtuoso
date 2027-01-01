@@ -148,7 +148,10 @@ contained in the output directory, and since 0.10.0 `symbol_libraries: t` for
 `?symbolLibraries` and `symbol_only_cells: t` for `?symbolOnlyCells`, and since
 0.11.0 `skip_libraries: t` for `?skipLibraries`, `report_masters: t` for the
 instances and `masters` of the report and `generated_on_line: t` for
-`?generatedOnLine`. Older releases lack these capabilities.
+`?generatedOnLine`. Check `report_view_ports: t` for the selected schematic
+view and ordered port names in report definitions and library entries
+([report fields](export.md#instances-and-masters-in-the-report-0110)). The version alone cannot distinguish
+builds with this capability.
 The active ID can describe a menu job; then wait for `busy` to clear instead of
 querying public job history.
 
