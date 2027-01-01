@@ -14,7 +14,10 @@ type libraryDefinition struct {
 	Library, Cell, Name, Body string
 	Root                      bool
 	Calls                     []string
-	SourcePorts               []string `json:",omitempty"`
+	View                      string
+	// Ports are decoded header names. SourcePorts maps them back to EDIF for merging.
+	Ports       []string
+	SourcePorts []string `json:",omitempty"`
 	// Masters are the cells of the definition's instances.
 	Masters []cellKey `json:",omitempty"`
 	// Spelling is the name as the native netlist writes it; Instances are the
@@ -30,6 +33,7 @@ type librarySymbol struct{ Library, Cell, Definition string }
 type libraryCapture struct {
 	Library, Cell, Dialect, Entry, Template string
 	Definitions                             []libraryDefinition
+	View                                    string
 	Symbols                                 []librarySymbol
 	Notes                                   []string
 	ModelReferences                         []string
@@ -73,7 +77,7 @@ func captureConversion(out *libraryCapture, keys []string, selected stringSet, b
 				ports = append(ports, c.Ports[portID(c, p, out.Dialect, maps[b.Name]["net"])])
 			}
 			out.Definitions = append(out.Definitions, libraryDefinition{Library: c.Library, Cell: c.Name, Name: b.Name, Body: rendered[key], Root: key == topkey, Calls: blockCalls(b, out.Dialect), SourcePorts: ports, Masters: instanceMasters(c),
-				Spelling: b.Spelling, Instances: instances[key]})
+				View: b.View, Ports: b.Ports, Spelling: b.Spelling, Instances: instances[key]})
 		}
 		symbols[cellKey{c.Library, c.Name}] = c
 		for _, ins := range c.Instances {
@@ -526,7 +530,8 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 			}
 		}
 		if !def.Native {
-			index = append(index, map[string]any{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "netlist_name": def.Spelling, "file": destination, "instances": nonNilInstances(def.Instances)})
+			index = append(index, map[string]any{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "netlist_name": def.Spelling, "file": destination,
+				"view": def.View, "ports": append([]string{}, def.Ports...), "instances": nonNilInstances(def.Instances)})
 		}
 		instances = append(instances, def.Instances...)
 	}
@@ -539,10 +544,13 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 		filename := register(source)
 		replacements := map[string]string{}
 		ported := false
+		ports := []string{}
 		for _, def := range part.Definitions {
 			replacements[capturePath(def.Name, extension)] = ""
 			if def.Root {
 				ported = true
+				// A native child can replace the root wrapper during deduplication.
+				ports = append(ports, definitions[normalize(def.Name, dialect)].Ports...)
 				replacements[capturePath(def.Name, extension)] = groups[source]
 			}
 		}
@@ -590,7 +598,7 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 			first, rest, _ := strings.Cut(text, "\n")
 			files[filename] = first + "\n" + includes + rest
 		}
-		entry := map[string]any{"library": part.Library, "cell": part.Cell, "file": filename}
+		entry := map[string]any{"library": part.Library, "cell": part.Cell, "file": filename, "view": part.View, "ports": ports}
 		if !ported {
 			entry["instances"] = nonNilInstances(part.TopInstances)
 			instances = append(instances, part.TopInstances...)

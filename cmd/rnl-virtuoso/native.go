@@ -15,6 +15,7 @@ type block struct {
 	Ports             []string
 	Start, End, Close int
 	Library, Cell     string
+	View              string
 	Instances         map[string][]string
 	InstanceOrder     []string
 	Expansions        map[string]*nativeExpansion
