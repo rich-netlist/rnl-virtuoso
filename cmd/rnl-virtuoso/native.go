@@ -93,6 +93,20 @@ func nativeNames(text string) []string {
 	}
 	return out
 }
+
+func headerPorts(words []string, dialect string) []string {
+	ports := []string{}
+	for _, w := range words[2:] {
+		if dialect == "cdl" && (strings.Contains(w, "=") || strings.EqualFold(w, "params:")) {
+			break
+		}
+		if w != "/" {
+			ports = append(ports, w)
+		}
+	}
+	return ports
+}
+
 func readNative(text, top, dialect string) ([]string, map[string]*block, []string) {
 	lines := splitLines(text)
 	blocks := map[string]*block{}
@@ -165,15 +179,7 @@ func readNative(text, top, dialect string) ([]string, map[string]*block, []strin
 			if blocks[key] != nil {
 				fail("Duplicate %s subcircuit %s", dialect, words[1])
 			}
-			ports := []string{}
-			for _, w := range words[2:] {
-				if dialect == "cdl" && (strings.Contains(w, "=") || strings.EqualFold(w, "params:")) {
-					break
-				}
-				if w != "/" {
-					ports = append(ports, w)
-				}
-			}
+			ports := headerPorts(words, dialect)
 			spelling := words[1]
 			if dialect == "spectre" {
 				spelling = nameTokens.FindAllString(stmt, -1)[1]

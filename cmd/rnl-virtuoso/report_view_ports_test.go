@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"io"
 	"reflect"
 	"strings"
@@ -102,6 +103,7 @@ func TestLibraryEntryUsesRetainedNativeOrder(t *testing.T) {
 		Body: "subckt leaf A B\nends leaf\n", Ports: []string{"A", "B"}}
 	child := root
 	child.Root = false
+	child.View = ""
 	child.Body = "subckt leaf B A\nends leaf\n"
 	child.Ports = []string{"B", "A"}
 	parts := []libraryCapture{
@@ -109,9 +111,39 @@ func TestLibraryEntryUsesRetainedNativeOrder(t *testing.T) {
 			Template: "// leaf\ninclude \"netlists/leaf.scs\"\n", Definitions: []libraryDefinition{root}},
 		{Dialect: "spectre", Definitions: []libraryDefinition{child}},
 	}
-	_, raw := assembleLibrary(parts, "work", "spectre", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
+	for _, order := range [][]libraryCapture{parts, {parts[1], parts[0]}} {
+		_, raw := assembleLibrary(order, "work", "spectre", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
+		report := reportJSON(t, raw)
+		for _, field := range []string{"definitions", "entries"} {
+			checkReportInterface(t, report[field], "work", "leaf", "ideal", "B", "A")
+		}
+	}
+}
+
+func TestLegacyCaptureRecoversHeaderPorts(t *testing.T) {
+	var part libraryCapture
+	err := json.Unmarshal([]byte(`{
+		"Library":"work", "Cell":"leaf", "Dialect":"cdl", "Entry":"leaf.sp",
+		"Template":"* leaf\n.include \"netlists/leaf.sp\"\n",
+		"Definitions":[
+			{"Library":"work","Cell":"leaf","Name":"leaf","Root":true,
+			 "Body":".SUBCKT leaf A GND\n+ Y PARAMS: gain=1\n.ENDS\n"},
+			{"Library":"work","Cell":"empty","Name":"empty","Body":".SUBCKT empty\n.ENDS\n"},
+			{"Library":"work","Cell":"explicit","Name":"explicit","Ports":[],
+			 "Body":".SUBCKT explicit P N\n.ENDS\n"}
+		]
+	}`), &part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, raw := assembleLibrary([]libraryCapture{part}, "work", "cdl", true, symbolOnlyMode{Kind: "subcircuit"}, testResources())
 	report := reportJSON(t, raw)
 	for _, field := range []string{"definitions", "entries"} {
-		checkReportInterface(t, report[field], "work", "leaf", "ideal", "B", "A")
+		checkReportInterface(t, report[field], "work", "leaf", "", "A", "GND", "Y")
+	}
+	checkReportInterface(t, report["definitions"], "work", "empty", "")
+	checkReportInterface(t, report["definitions"], "work", "explicit", "")
+	if got := capturedPorts("subckt amp a\\-b in\\<1\\>\nends amp\n", "spectre"); !reflect.DeepEqual(got, []string{"a-b", "in<1>"}) {
+		t.Fatal(got)
 	}
 }

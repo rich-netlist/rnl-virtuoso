@@ -139,6 +139,23 @@ func callsEmpty(masters []cellKey, cell cellKey) bool {
 
 var signatureTokens = rx(`"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|[^\s"'\\])+`)
 
+// Older library captures stored only the body and optional source port names.
+func capturedPorts(body, dialect string) []string {
+	for _, stmt := range statements(splitLines(body), dialect) {
+		words := strings.Fields(stmt.Text)
+		if len(words) < 2 {
+			continue
+		}
+		if dialect == "spectre" && words[0] == "subckt" {
+			return headerPorts(nativeNames(stmt.Text), dialect)
+		}
+		if dialect == "cdl" && strings.EqualFold(words[0], ".subckt") {
+			return headerPorts(words, dialect)
+		}
+	}
+	return []string{}
+}
+
 // Compare native statements, never incidental indentation/line wrapping or RNL
 // annotations. Preserve whitespace inside quoted strings and escaped names.
 func electricalSignature(body, dialect string, sortedPorts bool) string {
@@ -368,6 +385,9 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 		}
 		for _, def := range part.Definitions {
 			key := normalize(def.Name, dialect)
+			if def.Root && def.View == "" {
+				def.View = part.View
+			}
 			if old, ok := definitions[key]; ok {
 				// Spectre emits no top-level subckt header: that wrapper is ours.
 				// It may order its named ports differently from a native child.
@@ -382,7 +402,10 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 					fail("Conflicting native subcircuit %s (%s/%s and %s/%s); cannot deduplicate without changing the netlist", def.Name, old.Library, old.Cell, def.Library, def.Cell)
 				}
 				if dialect == "spectre" && !old.Root || dialect != "spectre" && !def.Root {
-					continue
+					def, old = old, def
+				}
+				if def.View == "" {
+					def.View = old.View
 				}
 			}
 			definitions[key] = def
@@ -530,8 +553,12 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 			}
 		}
 		if !def.Native {
+			if def.Ports == nil {
+				def.Ports = capturedPorts(def.Body, dialect)
+				definitions[key] = def
+			}
 			index = append(index, map[string]any{"library": def.Library, "cell": def.Cell, "subcircuit": def.Name, "netlist_name": def.Spelling, "file": destination,
-				"view": def.View, "ports": append([]string{}, def.Ports...), "instances": nonNilInstances(def.Instances)})
+				"view": def.View, "ports": def.Ports, "instances": nonNilInstances(def.Instances)})
 		}
 		instances = append(instances, def.Instances...)
 	}
@@ -544,13 +571,18 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 		filename := register(source)
 		replacements := map[string]string{}
 		ported := false
+		view := part.View
 		ports := []string{}
 		for _, def := range part.Definitions {
 			replacements[capturePath(def.Name, extension)] = ""
 			if def.Root {
 				ported = true
 				// A native child can replace the root wrapper during deduplication.
-				ports = append(ports, definitions[normalize(def.Name, dialect)].Ports...)
+				root := definitions[normalize(def.Name, dialect)]
+				ports = root.Ports
+				if view == "" {
+					view = root.View
+				}
 				replacements[capturePath(def.Name, extension)] = groups[source]
 			}
 		}
@@ -598,7 +630,7 @@ func assembleLibrary(parts []libraryCapture, library, dialect string, split bool
 			first, rest, _ := strings.Cut(text, "\n")
 			files[filename] = first + "\n" + includes + rest
 		}
-		entry := map[string]any{"library": part.Library, "cell": part.Cell, "file": filename, "view": part.View, "ports": ports}
+		entry := map[string]any{"library": part.Library, "cell": part.Cell, "file": filename, "view": view, "ports": ports}
 		if !ported {
 			entry["instances"] = nonNilInstances(part.TopInstances)
 			instances = append(instances, part.TopInstances...)

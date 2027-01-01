@@ -299,9 +299,10 @@ are not exported:
   (`""`). Native stop-view circuits have no definition row.
 - `ports` gives the decoded names in the emitted subcircuit header, in order.
   For example, Spectre `in\<1\> in\<0\> a\-b` gives `["in<1>", "in<0>", "a-b"]`.
-  A netlister rename such as `in_1` stays `in_1`. These are the names behind
-  the port handles in `rnl snapshot FILE --parts host`. Each context variant
-  has its own list. An empty interface gives `[]`.
+  A netlister rename such as `in_1` stays `in_1`. For SPICE/CDL,
+  `rnl snapshot FILE --parts host` may normalize a ground alias such as
+  `GND` (case insensitive) to `&0`. The report keeps the header name `GND`.
+  Each context variant has its own list. An empty interface gives `[]`.
 - Library `entries` also give `view` and `ports`. A ported entry uses the
   final root definition's port order after merging. A portless entry has
   `ports: []`. A single-cell portless top has `root_kind: "top"` and
