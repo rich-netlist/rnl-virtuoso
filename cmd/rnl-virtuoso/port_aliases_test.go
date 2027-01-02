@@ -1,6 +1,7 @@
 package main
 
 import (
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -16,6 +17,38 @@ func pageAliasCell() string {
    (portImplementation drawn (connectLocation (figure pin (dot (pt -40 0)))))
    (net (array (rename drawn "A<0:1>") 2) (joined (portList
     (portRef (member electrical 1)) (portRef (member electrical 0)))))))))`
+}
+
+func TestPortGlyphPriority(t *testing.T) {
+	eda := libraryInput{Path: filepath.Join(testResources(), "eda-symbol.rnl")}
+	for direction, glyph := range map[string]string{"INPUT": "IPIN", "OUTPUT": "OPIN"} {
+		shadow := libraryInput{File: "first.rnl", Text: sprintf(twoPinPackage, "first", glyph, glyph)}
+		in := convertInput{Top: "leaf", Dialect: "spectre",
+			Drawing: testEDIF(strings.ReplaceAll(pageAliasCell(), "direction INPUT", "direction "+direction)),
+			Netlist: "// Library name: work\n// Cell name: leaf\n// View name: schematic\n"}
+		local := "%" + strings.ToLower(direction) + "_port_symbol"
+		for _, libs := range [][]libraryInput{nil, {eda, shadow}, {shadow, eda}, {shadow}} {
+			in.SymbolLibraries = libs
+			files, report := convert(in, testResources())
+			text := files["leaf.scs"]
+			warnings := strings.Join(report["warnings"].([]string), "\n")
+			switch {
+			case len(libs) == 1:
+				if strings.Contains(text, "_marker @SET-SYMBOL") {
+					t.Fatal("unmapped direction must use the default IO_PORT symbol", text)
+				}
+			case len(libs) == 2 && libs[0].File == shadow.File:
+				if strings.Count(text, local+" = @DEFINE-SYMBOL") != 1 || strings.Count(text, "_marker @SET-SYMBOL "+local) != 2 ||
+					!strings.Contains(warnings, "Symbol $"+glyph+" of eda-symbol is also defined by first") {
+					t.Fatal(text, warnings)
+				}
+			default:
+				if strings.Contains(text, local) || strings.Count(text, "_marker @SET-SYMBOL $"+glyph) != 2 || warnings != "" {
+					t.Fatal(text, warnings)
+				}
+			}
+		}
+	}
 }
 
 func TestPagePortAliasRetainsDrawingOrderAndLogicalInterface(t *testing.T) {
@@ -53,7 +86,7 @@ func TestPagePortAliasInHierarchicalConversion(t *testing.T) {
 			text := files["top.scs"]
 			for _, fragment := range []string{"subckt leaf A_1 A_0\n", "I0 (N1 N0) leaf\n",
 				`@ATTACH &"A_0" &"A_1"`, `%port_0_marker @TEXT("A<0:1>", key="netname")`, `%port_1_marker @TEXT("A<0:1>", key="netname")`,
-				`@PLACE(-2, 0) => @ORIENT("` + orient + `")`, `%port_0_marker @SET-SYMBOL %input_port_symbol`} {
+				`@PLACE(-2, 0) => @ORIENT("` + orient + `")`, `%port_0_marker @SET-SYMBOL $IPIN`} {
 				if !strings.Contains(text, fragment) {
 					t.Fatalf("missing %q in:\n%s", fragment, text)
 				}

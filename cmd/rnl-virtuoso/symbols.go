@@ -60,8 +60,7 @@ func packagePins(text string) map[string]map[string]point {
 	return out
 }
 
-// Directional ports have no separate symbol in the standard series. Copy the two
-// self-contained EDA glyphs locally so removing eda-symbol later is still valid.
+// Extract a package symbol under the requested name for validation or local use.
 func packageSymbolDefinition(text, name, id string) string {
 	m := rx(`\$` + regexp.QuoteMeta(name) + `\s*=\s*(@DEFINE-SYMBOL\b)`).FindStringSubmatchIndex(text)
 	if m == nil {

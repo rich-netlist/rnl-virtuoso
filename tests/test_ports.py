@@ -1,5 +1,4 @@
 import os
-import re
 import unittest
 
 from fixtures import drawing, netlist, spectre_netlist
@@ -24,6 +23,13 @@ class PortTests(unittest.TestCase):
         native = spectre_netlist(array) if dialect == 'spectre' else netlist(array)
         files, _ = convert(native, source, {('analogLib', 'res'): ['PLUS', 'MINUS']},
                            test_symbols.PACKAGE, 'top', dialect=dialect)
+        entry = files['top.scs' if dialect == 'spectre' else 'top.sp']
+        for local in ('%input_port_symbol', '%output_port_symbol'):
+            self.assertNotIn(local, entry)
+        if directions == ('INPUT', 'OUTPUT'):
+            for index, glyph in ((0, '$IPIN'), (2 if repeated else 1, '$OPIN')):
+                marker = '%%port_%d%s' % (index, '_marker' if array else '')
+                self.assertIn(marker+' @SET-SYMBOL '+glyph, entry)
         return files
 
     def test_repeated_scalar_and_bus_port_markers_keep_each_placement(self):
@@ -48,11 +54,11 @@ class PortTests(unittest.TestCase):
                                 self.assertEqual(marker['at'], [x, 0])
                                 self.assertEqual(marker['orient'], orient)
                                 self.assertEqual(anchor['at'], marker['at'])
-                                expected = 'input_port_symbol' if index < 2 else 'output_port_symbol'
+                                expected = '$IPIN' if index < 2 else '$OPIN'
                                 self.assertEqual(level['symbols'][marker['symbol']]['name'], expected)
                                 self.assertTrue(any('%%port_%d:' % index in wire for wire in files[entry].splitlines() if '@WIRE(' in wire))
 
-    def assert_ports(self, files, array, frame, symbols=('input_port_symbol', 'output_port_symbol'), color='#ff0000'):
+    def assert_ports(self, files, array, frame, symbols=('$IPIN', '$OPIN'), color='#ff0000'):
         for title in ('top', 'leaf'):
             entry = 'top.scs' if 'top.scs' in files else 'top.sp'
             level = test_symbols.SymbolTests().dump(files, title, entry)
@@ -108,14 +114,16 @@ class PortTests(unittest.TestCase):
             for keep_style in (False, True):
                 with self.subTest(array=array, keep_style=keep_style):
                     files = self.export(array)
-                    files['top.scs'] = re.sub(r'^//\s*@USE-PACKAGE\(name="eda-symbol".*\n', '', files['top.scs'], flags=re.M)
+                    files['alternate.rnl'] = files.pop('eda-symbol.rnl').replace('name="eda-symbol"', 'name="alternate"')
+                    files['top.scs'] = files['top.scs'].replace('eda-symbol', 'alternate')
                     if not keep_style:
-                        files['top.scs'] = re.sub(r'^//\s*@USE-PACKAGE\(name="eda-style".*\n', '', files['top.scs'], flags=re.M)
+                        files['top.scs'] = ''.join(line for line in files['top.scs'].splitlines(True)
+                                                   if '@USE-PACKAGE(name="eda-style"' not in line)
                     for title in ('top', 'leaf'):
                         level = test_symbols.SymbolTests().dump(files, title)
                         self.assertEqual(len(level['wires']), 6 if array else 4)
                         self.assertFalse(level['flylines'])
-                        for i, expected in enumerate(('input_port_symbol', 'output_port_symbol')):
+                        for i, expected in enumerate(('$IPIN', '$OPIN')):
                             marker = next(item for item in level['items'] if item['id'] == '%%port_%d%s' % (i, '_marker' if array else ''))
                             self.assertEqual(level['symbols'][marker['symbol']]['name'], expected)
                             self.assertEqual(marker['style']['linecolor'], '#ff0000' if keep_style else '#1d1d1f')

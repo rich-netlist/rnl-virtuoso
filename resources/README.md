@@ -35,7 +35,7 @@ named `<package file without .rnl>.virtuoso.json`:
   order; the converter writes them as `@SET-SYMBOL(terminals=[…])`;
 - `symbols`: the 15 symbols whose pins differ from the Virtuoso symbols they draw,
   with their compensation;
-- `ports`: the glyphs copied for input and output schematic pins; each names
+- `ports`: the glyphs used for input and output schematic pins; each names
   its pin `%pin`, where the port's wires end.
 
 Its
