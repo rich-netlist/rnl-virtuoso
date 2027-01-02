@@ -857,7 +857,7 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 			ss = append(ss, sid+" = $"+kind+" @ATTACH "+ref("&", netmap[original])+" => @PLACE"+pt(at)+" => @ORIENT("+quote(ins.Orient)+")")
 			endpoints = append(endpoints, endpoint{[]string{original}, at, usagePin(sid, "pin")})
 		}
-		portSymbols := stringSet{}
+		portSymbols := map[string]string{}
 		for index, placement := range c.PortPlacements {
 			p, pos := placement.Port, placement.XY
 			members, label, direction := c.Groups[p], c.Labels[p], c.Directions[p]
@@ -882,27 +882,18 @@ func convert(in convertInput, resourceDir string) (map[string]string, map[string
 			at := scaled(pos, scale)
 			sid := "%port_" + strconvI(index)
 			marker := sid
-			symbol := ""
-			glyph := ""
-			switch direction {
-			case "INPUT":
-				glyph, symbol = "IPIN", "%input_port_symbol"
-			case "OUTPUT":
-				glyph, symbol = "OPIN", "%output_port_symbol"
-			}
-			var glyphLibrary *symbolLibrary
-			if symbol != "" {
-				kind := "input"
-				if direction == "OUTPUT" {
-					kind = "output"
+			kind := strings.ToLower(direction)
+			symbol, known := portSymbols[kind]
+			if !known {
+				if glyph := portGlyph(libraries, kind); glyph != nil {
+					symbol = "$" + glyph.Symbol
+					if other := hiddenBy(libraries, glyph); other != nil {
+						symbol = "%" + kind + "_port_symbol"
+						ss = append(ss, packageSymbolDefinition(glyph.Library.Text, glyph.Symbol, symbol))
+						warnings = append(warnings, "Symbol $"+glyph.Symbol+" of "+glyph.Library.Name+" is also defined by "+other.Name+", which has priority; it is copied into "+c.Library+"/"+c.Name)
+					}
 				}
-				if glyphLibrary, glyph = portGlyph(libraries, kind); glyphLibrary == nil {
-					symbol = ""
-				}
-			}
-			if symbol != "" && !portSymbols[symbol] {
-				ss = append(ss, packageSymbolDefinition(glyphLibrary.Text, glyph, symbol))
-				portSymbols[symbol] = true
+				portSymbols[kind] = symbol
 			}
 			definition, args, term := "$IO_PORT", netsRef(bits, netmap), usagePin(sid, "pin")
 			if len(bits) > 1 {

@@ -65,7 +65,7 @@ type symbolLibrary struct {
 	Devices                   []deviceNames
 }
 
-// symbolChoice is the symbol that a library gives an instance.
+// symbolChoice is a symbol selected from an ordered list of libraries.
 type symbolChoice struct {
 	Library   *symbolLibrary
 	Rank      int
@@ -370,15 +370,14 @@ func localCopy(l *symbolLibrary, symbol, id string) (string, bool) {
 	return text, true
 }
 
-// portGlyph is the first library, by priority, whose mapping names a glyph
-// for schematic pins of this direction.
-func portGlyph(libraries []*symbolLibrary, kind string) (*symbolLibrary, string) {
-	for _, l := range libraries {
+// portGlyph selects the first library that maps this schematic pin direction.
+func portGlyph(libraries []*symbolLibrary, kind string) *symbolChoice {
+	for rank, l := range libraries {
 		if l.Mapping != nil && l.Mapping.Ports[kind] != "" {
-			return l, l.Mapping.Ports[kind]
+			return &symbolChoice{Library: l, Rank: rank, Symbol: l.Mapping.Ports[kind]}
 		}
 	}
-	return nil, ""
+	return nil
 }
 
 // nativeModel is the master or model name of a native instance line.

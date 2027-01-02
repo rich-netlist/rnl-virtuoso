@@ -497,10 +497,12 @@ and, for a portless top, its `instances`.
   left to the presentation package. The native `text/drawing1` note purpose
   becomes `linestyle="dashed"`; solid and legacy notes keep the default stroke.
   Notes add no electrical wires or connections.
-- EDIF input/output ports use local copies of the EDA `$IPIN`/`$OPIN` glyphs,
-  so replacing `eda-symbol` with the standard symbols remains valid;
-  inout or unspecified
-  directions retain `$IO_PORT_SYMBOL`. All keep their original pin coordinates
+- EDIF input and output markers reference the mapped library glyphs directly
+  (`$IPIN` and `$OPIN` in `eda-symbol` 0.2). Keep the package that supplies
+  them or provide the same names and `%pin` in its replacement. If a higher
+  priority library hides a mapped glyph, the exporter copies that glyph once
+  per level and reports a warning. Unmapped, inout and unspecified directions
+  use `$IO_PORT_SYMBOL`. All keep their original pin coordinates
   and orientation. Grounds, supplies and ports are usages, which have no
   terminals in RNL 0.4: wires end at the pin of their symbol, such as
   `%port_0::pin`, and port names use the text key `netname`. Repeated schematic port markers on the same logical terminal
